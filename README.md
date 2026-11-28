@@ -15,7 +15,7 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 
 ## Requirements
 
-- Python 3.8+ with tkinter (included in the normal Windows/macOS installers; Linux: `python3-tk`).
+- [Python](https://www.python.org/downloads/) 3.8 or newer, with tkinter: the normal python.org installer has it (keep "tcl/tk and IDLE" ticked, and tick "Add python.exe to PATH"); Linux: `python3-tk`. Older Pythons cannot start it at all.
 - A game folder (one with `chitin.key`), and the mod's own folder. Not IWD2 or Planescape: Torment.
 - Optional: [ffmpeg](https://ffmpeg.org) on PATH to play compressed sounds (WAVC/ACM, Ogg); plain WAV plays without it.
 - Optional: [Near Infinity](https://github.com/Argent77/NearInfinity/releases) for the sprite view (each creature's in-game sprite beside its portrait). Either install it with its Windows installer, which brings its own Java, or put `NearInfinity.jar` in the Portrait Scout folder and install [Java](https://adoptium.net/). Setup checks for it.
@@ -24,7 +24,7 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 
 ## Use
 
-1. Put `portrait_scout.py` in a folder of its own and run `python portrait_scout.py` there. It writes its reports, proposals, generated pictures and any mod it builds beside itself, so keep it out of the game folder.
+1. Unzip Portrait Scout into a folder of its own and double-click **Start Portrait Scout.bat** (or run `python portrait_scout.py` there). The launcher checks for Python 3.8 or newer, tkinter and Pillow first and says what is missing instead of closing; if Portrait Scout itself cannot start, the error is shown and kept in `temp\portrait_scout_error.txt`. It writes its reports, proposals, generated pictures and any mod it builds beside itself, so keep it out of the game folder.
 2. Set the **Game folder** (the one with `chitin.key`). It is remembered, along with the mod folder.
 3. Pick the **Mod folder**. Leave it empty, or pick the game folder, to list the whole install.
 4. Press **Analyze** (can take a minute or two on a large install).

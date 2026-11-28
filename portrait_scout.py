@@ -46,7 +46,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-VERSION = "2.0"
+VERSION = "2.0.1"
 T_BMP, T_WAV, T_BCS, T_IDS, T_CRE, T_DLG, T_2DA = 0x0001, 0x0004, 0x03EF, 0x03F0, 0x03F1, 0x03F3, 0x03F4
 T_ARE, T_WMP = 0x03F2, 0x03F7
 EXT = {T_BMP: ".bmp", T_WAV: ".wav", T_BCS: ".bcs", T_IDS: ".ids", T_CRE: ".cre", T_DLG: ".dlg", T_2DA: ".2da",
@@ -12074,6 +12074,38 @@ def run_gui() -> None:
     root.mainloop()
 
 
+def startup_failed(tb: str) -> int:
+    """Portrait Scout could not start: say why in a window (a console started by double-clicking closes before
+    it can be read), keep the error in temp/portrait_scout_error.txt to send along, and wait in a console."""
+    where = Path(__file__).resolve().parent / "temp" / "portrait_scout_error.txt"
+    try:
+        where.parent.mkdir(exist_ok=True)
+        where.write_text(f"Portrait Scout {VERSION}, Python {sys.version.split()[0]}, {sys.platform}\n\n{tb}",
+                         encoding="utf-8")
+    except OSError:
+        where = Path("")
+    print(tb, file=sys.stderr)
+    hint = ""
+    if "No module named 'tkinter'" in tb or "_tkinter" in tb:
+        hint = ("This Python has no tkinter. Install Python from python.org and keep \"tcl/tk and IDLE\" ticked.\n\n")
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        r_ = tk.Tk()
+        r_.withdraw()
+        messagebox.showerror("Portrait Scout could not start",
+                             hint + "\n".join(tb.strip().splitlines()[-6:]) +
+                             (f"\n\nThe whole error is in {where}. Please send it along when you report this." if str(where) else ""))
+        r_.destroy()
+    except Exception:  # noqa: BLE001 - no window at all: the console has to do
+        if os.name == "nt" and not os.environ.get("PROMPT"):  # started by a double-click, not from a command line
+            try:
+                input("\n" + hint + "Portrait Scout could not start (see above). Press Enter to close.")
+            except EOFError:
+                pass
+    return 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Creatures / speakers of an installed mod: name, lines, portrait, race, gender, animation.")
     ap.add_argument("--cli", nargs=2, metavar=("GAMEDIR", "MODDIR"), help="no window: analyze and print")
@@ -12094,7 +12126,10 @@ def main() -> int:
             write_csv(res, a.csv)
         return 0
     if not a.cli:
-        run_gui()
+        try:
+            run_gui()
+        except Exception:  # noqa: BLE001 - shown and kept, not lost with a console window that closes
+            return startup_failed(traceback.format_exc())
         return 0
     res = analyze(a.cli[0], a.cli[1], a.merge_names, lambda s: print(s, file=sys.stderr))
     txt = as_text(res)
