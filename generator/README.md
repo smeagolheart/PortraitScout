@@ -20,8 +20,11 @@ against; the older **Forge** package is less to download and needs no git.
 
 [Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) is a maintained fork of Forge that
 paints FLUX.2 Klein, which the older Forge cannot. Klein is step-distilled: **4 steps at CFG 1**, about two to
-three seconds a picture on a fast card. Windows, an NVIDIA card, roughly 18.4 GB of model files and 16 GB of
-graphics memory at fp8.
+three seconds a picture on a fast card.
+
+**What you need:** Windows, an NVIDIA card with **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM**
+(32 GB loads the model faster: with 16 GB the first load takes several minutes), about **30 GB of free disk**
+(18.4 GB of models, Forge Neo and its Python packages, 0.5 GB of faces), and Pillow (`pip install pillow`).
 
 1. Install [git](https://git-scm.com/downloads) and [uv](https://github.com/astral-sh/uv#installation), then
    open a command window in the Portrait Scout folder.

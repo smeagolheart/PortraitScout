@@ -19,7 +19,8 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 - A game folder (one with `chitin.key`), and the mod's own folder. Not IWD2 or Planescape: Torment.
 - Optional: [ffmpeg](https://ffmpeg.org) on PATH to play compressed sounds (WAVC/ACM, Ogg); plain WAV plays without it.
 - Optional: [Near Infinity](https://github.com/Argent77/NearInfinity/releases) for the sprite view (each creature's in-game sprite beside its portrait). Either install it with its Windows installer, which brings its own Java, or put `NearInfinity.jar` in the Portrait Scout folder and install [Java](https://adoptium.net/). Setup checks for it.
-- Optional: `pip install pillow` for JPG previews and slightly sharper generated portraits.
+- [Pillow](https://pypi.org/project/pillow/) (`pip install pillow`): needed for generating portraits (the face bank uses it), and for JPG previews.
+- **For generating portraits** (optional - everything else works without): Windows, an NVIDIA card with **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster), and about **30 GB of free disk** (18.4 GB of models, Forge Neo and its packages, 0.5 GB of faces). Setup walks you through it.
 
 ## Use
 

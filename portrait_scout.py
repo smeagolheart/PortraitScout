@@ -6711,7 +6711,9 @@ def run_gui() -> None:
         tk.Label(box, bg=BG, justify="left", wraplength=980, fg="#5a4a00",
                  text="Portrait Scout builds the prompt, sends it, and turns the picture into a game portrait. The "
                       "generator itself and its models are many gigabytes and separately licensed, so they are not in "
-                      "the repository. Set one up once:").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
+                      "the repository. Set one up once. You need Windows, an NVIDIA card with 16 GB of video memory, "
+                      "16 GB of RAM (32 GB loads the model faster) and about 30 GB of free disk."
+                 ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
 
         def step(n: int, text: object, buttons: List[Tuple[str, object]], where: object = None) -> None:
             try:
