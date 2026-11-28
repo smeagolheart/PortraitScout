@@ -6073,6 +6073,9 @@ def run_gui() -> None:
                         words_ = pg_.vary_words(rnd_, gs_, desc_) if vary_ and hasattr(pg_, "vary_words") else ""   # type: ignore[attr-defined]
                         pr_, ng_ = auto_prompt(pg_, gs_, style_, desc_, words_)
                         ini_, src_ = start_pick(pg_, gs_, str(r.get("race") or ""), desc_, pr_, r)
+                        if ini_ and bank_person(pg_, gs_, src_, desc_, str(r.get("race") or "")):
+                            pr_, ng_ = auto_prompt(pg_, gs_, style_, pg_.bank_trim(gs_, desc_),   # type: ignore[attr-defined]
+                                                   pg_.bank_trim(gs_, words_) if words_ else words_)   # type: ignore[attr-defined]
                         imgs_ = None
                         for try_ in range(2):                        # the engine now and then refuses one (500):
                             try:                                     # try once more, then move on
@@ -6262,6 +6265,11 @@ def run_gui() -> None:
             return max(0.3, min(1.0, float(start_k.get())))
         except (tk.TclError, ValueError):
             return float(pg_.bank_strength(gs_)) if hasattr(pg_, "bank_strength") else 0.68   # type: ignore[attr-defined]
+
+    def bank_person(pg_: object, gs_: dict, src: str, desc: str, race: str) -> bool:
+        """The picture starts from a bank face and is a person (a monster's face is its own business)."""
+        return (hasattr(pg_, "bank_trim") and "faces" in Path(str(src or "")).parts
+                and not (hasattr(pg_, "bank_monster") and pg_.bank_monster(gs_, desc, race)))   # type: ignore[attr-defined]
 
     def start_edit(pg_: object, gs_: dict, desc: str = "", race: str = "", anim: str = "",
                    src: str = "") -> dict:
@@ -8857,10 +8865,13 @@ def run_gui() -> None:
         gstat = tk.StringVar(value="Type what the portrait should show, then press Generate." if generic else
                              "Description comes from the creature's gender, race and animation type - edit it freely.")
 
-        def prompt_now(more: str = "") -> Tuple[str, str]:
+        def prompt_now(more: str = "", trim: bool = False) -> Tuple[str, str]:
+            """trim: the picture starts from a bank face, so the words that paint a face of their own go."""
             base_ = pg.womanly(desc_var.get().strip()) if hasattr(pg, "womanly") else desc_var.get().strip()   # type: ignore[attr-defined]
             d = pg.vary_merge(base_, more, gs) if hasattr(pg, "vary_merge") else \
                 ", ".join(x for x in (desc_var.get().strip(), more.strip()) if x)     # type: ignore[attr-defined]
+            if trim and hasattr(pg, "bank_trim"):
+                d = pg.bank_trim(gs, d)                              # type: ignore[attr-defined]
             subj = re.sub(r"^(adult|young)\s+", "", d.split(",")[0].strip())
             tmpl = ptext.get("1.0", "end-1c")
             if not lora_var.get():
@@ -9826,6 +9837,8 @@ def run_gui() -> None:
                             words_ = pg.vary_words(rnd_, gs, desc_var.get())   # type: ignore[attr-defined]
                             pr_i, ng_i = prompt_now(words_)
                             ini_, src_ = start_pick(pg, gs, race_v.get(), desc_var.get(), pr_i, r)
+                            if ini_ and bank_person(pg, gs, src_, desc_var.get(), race_v.get()):
+                                pr_i, ng_i = prompt_now(words_, trim=True)   # the photo's face, not the words'
                             eng.generate(pr_i, ng_i, 1,          # type: ignore[attr-defined]
                                          lambda _k, data, k=i_, w=words_, s=src_: on_image(k, data, w, s),
                                          (seed_ + i_) if seed_ is not None else None,
@@ -9850,6 +9863,8 @@ def run_gui() -> None:
                                            pg.bank_bald(desc_var.get()), pg.bank_wide(desc_var.get()),
                                            pg.bank_bare(desc_var.get()), pg.bank_nose(desc_var.get()),
                                            pg.bank_ears(desc_var.get()), chin="child" in Path(init_was).parts)   # type: ignore[attr-defined]
+                    if ini_ and bank_person(pg, gs, init_was, desc_var.get(), race_v.get()):
+                        pr, ng = prompt_now(trim=True)                # the photo's face, not the words'
                     eng.generate(pr, ng, n,                           # type: ignore[attr-defined]
                                  lambda k, d, s=(init_was if ini_ else ""): on_image(k, d, "", s), seed_,
                                  **({"init": ini_, "strength": start_strength(pg, gs, desc_var.get(), race_v.get()),

@@ -145,6 +145,10 @@ DEFAULTS: dict = {
                   "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
                   "human face holds a dwarf's to human proportions and shaves his beard.",
         "monster": {"strength": 0.74, "steps": 8, "blur": 0, "hulk_strength": 0.85, "edit": 0.85},
+        "drop": ["narrow face with high sharp cheekbones", "a pointed chin", "a mostly human face touched with elven blood"],
+        "_drop": "Started from a bank face, a picture leaves out the words that would paint a face of their own over "
+                 "it: these, and the face shape, nose, mouth and brows of feature_terms and vary_terms. The race's "
+                 "picks stay (a gnome's nose, a dwarf's face), and so do age, expression, eyes, hair and marks.",
         "folder": "faces", "strength": 0.68, "steps": 6, "scale": 0.8, "skip": ["duergar", "svirfneblin"],
     },
     "candidates": 2,
@@ -1332,6 +1336,33 @@ def bank_strength(settings: dict) -> float:
         return max(0.05, min(1.0, float((settings.get("face_bank") or {}).get("strength", 0.68))))
     except (TypeError, ValueError):
         return 0.68
+
+
+_BANK_KEEP = re.compile(r"\b(scar|scarred|smile|grin|eyebrow|freckle|mole|wart|tattoo|paint)", re.I)
+
+
+def bank_trim(settings: dict, text: str) -> str:
+    """The words for a picture that starts from a bank face, without the ones that paint a face of their own
+    over the photo's - a face shape, a nose, a mouth, brows (the generic lists of feature_terms and vary_terms,
+    and face_bank.drop). Fought over, the photo lost and every face came out the model's one face again. What
+    makes the race (a gnome's nose, a dwarf's face, ears, horns, skin) stays, and so do age, expression, eyes,
+    hair and marks."""
+    ft, vt = settings.get("feature_terms") or {}, settings.get("vary_terms") or {}
+    phrases: List[str] = [str(x) for x in ((settings.get("face_bank") or {}).get("drop") or [])]
+    for src, keys in ((ft, ("face", "nose")), (vt, ("face", "nose", "mouth", "brows"))):
+        for k in keys:
+            v = src.get(k) or []
+            phrases += [str(x) for x in (v if isinstance(v, list) else list(v)) if str(x).strip()]
+    phrases = sorted({p for p in phrases if not _BANK_KEEP.search(p)}, key=len, reverse=True)
+    out = []
+    for side in str(text or "").split("||"):                    # the face and the clothes halves of Vary words
+        parts = [x for x in (y.strip() for y in side.split(",")) if x]
+        joined = ", ".join(parts)
+        for p in phrases:                                        # whole phrases only, at comma boundaries
+            joined = re.sub(r"(^|, )" + re.escape(p) + r"(?=,|$)", "", joined).strip(", ")
+        lead = "!" if side.strip().startswith("!") and not joined.startswith("!") else ""
+        out.append(lead + joined)
+    return " || ".join(x for x in out if x) if "||" in str(text or "") else out[0]
 
 
 def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[float, int, float]]:
