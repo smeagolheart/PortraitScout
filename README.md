@@ -20,7 +20,7 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 - Optional: [ffmpeg](https://ffmpeg.org) on PATH to play compressed sounds (WAVC/ACM, Ogg); plain WAV plays without it.
 - Optional: [Near Infinity](https://github.com/Argent77/NearInfinity/releases) for the sprite view (each creature's in-game sprite beside its portrait). Either install it with its Windows installer, which brings its own Java, or put `NearInfinity.jar` in the Portrait Scout folder and install [Java](https://adoptium.net/). Setup checks for it.
 - [Pillow](https://pypi.org/project/pillow/) (`pip install pillow`): needed for generating portraits (the face bank uses it), and for JPG previews.
-- **For generating portraits** (optional - everything else works without): Windows, an NVIDIA card with **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster), and about **30 GB of free disk** (18.4 GB of models, Forge Neo and its packages, 0.5 GB of faces). Setup walks you through it.
+- **For generating portraits** (optional - everything else works without): Windows and an NVIDIA card. With **Forge Neo and FLUX.2 Klein** (recommended): **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster) and about **30 GB of free disk**. With the **older Forge and FLUX.1** (nf4): about **8 GB of video memory** and about **15 GB of disk**. Setup walks you through either.
 
 ## Use
 
