@@ -149,7 +149,7 @@ DEFAULTS: dict = {
         "_drop": "Started from a bank face, a picture leaves out the words that would paint a face of their own over "
                  "it: these, and the face shape, nose, mouth and brows of feature_terms and vary_terms. The race's "
                  "picks stay (a gnome's nose, a dwarf's face), and so do age, expression, eyes, hair and marks.",
-        "folder": "faces", "strength": 0.68, "steps": 6, "scale": 0.8, "skip": ["duergar", "svirfneblin"],
+        "folder": "faces", "strength": 0.68, "steps": 6, "scale": 0.8, "skip": ["duergar", "svirfneblin", "gibberling"],
     },
     "candidates": 2,
     "payload": {
@@ -480,8 +480,7 @@ DEFAULTS: dict = {
                   "unless told plainly otherwise, so a dwarf or gnome woman came out as a human girl with braids "
                   "(braids made it worse). Saying her age and that she is homely rather than pretty is what moves it.",
         "dwarf": "dwarf, a stout, broad-shouldered dwarf woman in her fifties, homely and rugged rather than pretty: "
-                 "a very broad, chubby, round face, wider than it is long, heavy fleshy ruddy cheeks, a double chin, "
-                 "a thick neck, a big broad nose, a heavy brow",
+                 "a thick neck, a heavy brow",                       # her face and cheeks: the dwarf race_picks
         "duergar": "duergar, a gray dwarf woman from the deep underdark, stout and broad-shouldered, grim and homely rather than pretty: dark charcoal-gray skin with a faint purple sheen, a broad heavy face, deep-set pale eyes under a heavy brow, a big broad nose, stark white hair pulled back tight",
         "gnome": "gnome, a grown-up gnome woman, homely and quirky rather than pretty",
     },
