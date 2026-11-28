@@ -20,7 +20,12 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 - Optional: [ffmpeg](https://ffmpeg.org) on PATH to play compressed sounds (WAVC/ACM, Ogg); plain WAV plays without it.
 - Optional: [Near Infinity](https://github.com/Argent77/NearInfinity/releases) for the sprite view (each creature's in-game sprite beside its portrait). Either install it with its Windows installer, which brings its own Java, or put `NearInfinity.jar` in the Portrait Scout folder and install [Java](https://adoptium.net/). Setup checks for it.
 - [Pillow](https://pypi.org/project/pillow/) (`pip install pillow`): needed for generating portraits (the face bank uses it), and for JPG previews.
-- **For generating portraits** (optional - everything else works without): Windows and an NVIDIA card. With **Forge Neo and FLUX.2 Klein** (recommended): **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster) and about **30 GB of free disk**. With the **older Forge and FLUX.1** (nf4): about **8 GB of video memory** and about **15 GB of disk**. Setup walks you through either.
+- **For generating portraits** (optional - everything else works without), any one of:
+  - **Forge Neo with FLUX.2 Klein** (recommended): an NVIDIA card with **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster) and about **30 GB of free disk**.
+  - **The older Forge with FLUX.1** (nf4): about **8 GB of video memory** and **15 GB of disk**.
+  - **Less video memory, or none:** pick **Video memory** in Setup's Defaults - *Low* (8-12 GB) or *Very low* (about 6 GB) loads the model in parts, slower; *No graphics card* runs it on the processor, very slow and wanting plenty of RAM.
+  - **Your own generator:** anything with the Automatic1111 / Forge API - one you already run, or on another machine - with any model. See [Using your own generator](generator/README.md#using-your-own-generator).
+  Setup walks you through Forge Neo or Forge.
 
 ## Use
 
@@ -67,10 +72,10 @@ Supply your own, suggested working steps below:
 
 Two engines are set up for, and anything else with an Automatic1111 / Forge API works as well:
 
-- **[Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) with FLUX.2 Klein 9B**, in an `engine-neo` folder - what the newest styles are written against. Cloned with git, three model files (~18.4 GB), 4 steps at CFG 1. 16 GB of graphics memory at fp8.
+- **[Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) with FLUX.2 Klein 9B**, in an `engine-neo` folder - what the newest styles are written against. Cloned with git, three model files (~18.4 GB), 4 steps at CFG 1. 16 GB of graphics memory at fp8; less works with Setup's **Video memory** set to Low, slower.
 - **[Stable Diffusion WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge) with FLUX.1 dev**, in an `engine` folder - a 1.7 GB package and one 12 GB model file, no git. An 8 GB card is comfortable; 6 GB works, slower.
 
- **The Propose tab shows the steps of either with download links as buttons** (pick the engine at the top of the panel); [generator/README.md](generator/README.md) has the detailed instructions, the model links and the `settings.json` to go with each.
+ **Setup** (the blue button, top right) shows the steps of either with download links as buttons (pick the engine at the top); [generator/README.md](generator/README.md) has the detailed instructions, the model links and the `settings.json` to go with each.
 
 - **Description** comes from the creature's gender, race and animation, plus a face drawn from its own file - shape, nose, hair, sometimes a scar. The same creature always gets the same face, and creatures sharing a portrait share it, so a decloned crowd comes out as different people. Edit it freely; what you type wins.
 - **Race**, **Gender** and **Role** start from the creature's own file and do nothing until you change one, which rewrites the description. With no creature selected they are the whole description.

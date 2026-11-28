@@ -6721,7 +6721,8 @@ def run_gui() -> None:
                       "generator itself and its models are many gigabytes and separately licensed, so they are not in "
                       "the repository. Set one up once. Forge Neo with FLUX.2 Klein needs Windows, an NVIDIA card with "
                       "16 GB of video memory, 16 GB of RAM (32 GB loads the model faster) and about 30 GB of free "
-                      "disk; the older Forge with FLUX.1 about 8 GB of video memory and 15 GB of disk."
+                      "disk; the older Forge with FLUX.1 about 8 GB of video memory and 15 GB of disk. Less, or no "
+                      "graphics card: Video memory, under Defaults (slower). Or use a generator of your own (below)."
                  ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
 
         def step(n: int, text: object, buttons: List[Tuple[str, object]], where: object = None) -> None:
@@ -7243,6 +7244,25 @@ def run_gui() -> None:
                     save_settings(st)
                     status.set(f"Default style: {sv_.get()}.")
                 scb_.bind("<<ComboboxSelected>>", set_style)
+            vv_ = tk.StringVar(value=str((gsd_.get("engine") or {}).get("vram") or "Normal"))
+            r_ += 1
+            tk.Label(dbox, text="Video memory:", bg=BG).grid(row=r_, column=0, sticky="e", padx=(8, 4), pady=2)
+            vcb_ = ttk.Combobox(dbox, textvariable=vv_, values=list(getattr(pgd_, "VRAM_CHOICES", ("Normal",))),
+                                state="readonly", width=16)
+            vcb_.grid(row=r_, column=1, columnspan=2, sticky="w", pady=2)
+            tooltip(vcb_, "Normal: 16 GB or more (Forge loads a model in parts by itself if it must). Low: 8-12 GB, "
+                          "slower. Very low: about 6 GB, slower still. No graphics card: the processor does it "
+                          "all - very slow, and wants plenty of RAM. Used from the engine's next start.")
+
+            def set_vram(_e: object = None) -> None:
+                try:
+                    pgd_.save_patch(pgd_.load_settings(), {"engine": {"vram": vv_.get()}})   # type: ignore[union-attr]
+                except Exception as e_:  # noqa: BLE001
+                    messagebox.showwarning("Portrait Scout", str(e_), parent=box)
+                    return
+                state["engine"] = None                               # read again: the next start uses it
+                status.set(f"Video memory: {vv_.get()} - from the engine's next start (press Stop, then Start).")
+            vcb_.bind("<<ComboboxSelected>>", set_vram)
             ex_ = tk.BooleanVar(value=st.get("gallery_mode", "plain") == "auto")
 
             def set_expanded() -> None:

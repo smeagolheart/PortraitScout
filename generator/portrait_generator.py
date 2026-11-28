@@ -172,6 +172,10 @@ DEFAULTS: dict = {
                         "is written to engine.log, because it goes to that window instead).",
         "start": "generator\\start_engine.bat {port}",
         "start_timeout_seconds": 600,
+        "vram": "Normal",
+        "_vram": "Video memory, set in Setup: Normal, Low (8-12 GB: the model in parts, slower), Very low (about "
+                 "6 GB, slower still) or No graphics card (the processor does it all: very slow, and wants plenty of "
+                 "RAM). Used from the engine's next start.",
         "image_timeout_seconds": 900,
     },
     "bare_races": ["sahuagin", "troll", "lizard man", "gnoll", "kobold"],
@@ -1846,6 +1850,19 @@ def fit_init(data: bytes, width: int, height: int) -> bytes:
     return buf.getvalue()
 
 
+VRAM_CHOICES = ("Normal", "Low", "Very low", "No graphics card")
+
+
+def vram_args(choice: str, start: str = "") -> str:
+    """The engine switch for Setup's Video memory choice: Forge Neo's and the older Forge's names differ.
+    Normal: none - Forge loads a model in parts by itself when it does not fit."""
+    neo = "neo" in str(start or "").lower()
+    return {"Low": "--lowvram" if neo else "--always-low-vram",
+            "Very low": "--novram" if neo else "--always-no-vram",
+            "No graphics card": ("--cpu" if neo else "--always-cpu") + " --skip-torch-cuda-test"   # or it stops at
+            }.get(str(choice or ""), "")                                                          # launch, no CUDA
+
+
 class Engine:
     """An image generator behind the Automatic1111 / Forge web API. Started on demand, stopped at exit."""
 
@@ -1908,7 +1925,11 @@ class Engine:
                                                                           getattr(subprocess, "CREATE_NO_WINDOW", 0))
         logf = None if show else open(root / "generator" / "engine.log", "w", encoding="utf-8", errors="replace")
         try:
-            self.proc = subprocess.Popen(cmd, cwd=str(root), shell=True, stdout=logf,
+            env = dict(os.environ)                                   # Setup's Video memory choice, as the
+            vram_ = vram_args(str(self.e.get("vram") or ""), cmd)    # engine's own switch for it
+            if vram_:
+                env["PS_ENGINE_ARGS"] = (env.get("PS_ENGINE_ARGS", "") + " " + vram_).strip()
+            self.proc = subprocess.Popen(cmd, cwd=str(root), shell=True, stdout=logf, env=env,
                                          stderr=subprocess.STDOUT if logf else None,
                                          stdin=subprocess.DEVNULL, creationflags=flags,
                                          start_new_session=(os.name != "nt"))

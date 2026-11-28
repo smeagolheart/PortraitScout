@@ -133,6 +133,19 @@ Everything is in `settings.json` (written on first use):
 - `race_terms`, `animation_terms` - how game data is worded ("half orc" -> "half-orc, pale green skin, muscular").
 - `candidates` - how many pictures per press (you can change it in the window too).
 
+## Less video memory
+
+Pick **Video memory** in Setup's Defaults (saved as `engine.vram`); it is used from the engine's next start:
+
+| Choice | Forge Neo | Forge | For |
+|---|---|---|---|
+| Normal | - | - | 16 GB or more. Forge still loads a model in parts by itself when it does not fit. |
+| Low | `--lowvram` | `--always-low-vram` | 8-12 GB: the model in parts, slower. |
+| Very low | `--novram` | `--always-no-vram` | about 6 GB, slower still. |
+| No graphics card | `--cpu` | `--always-cpu` | the processor does it all: very slow, and wants plenty of RAM (32 GB). |
+
+Other Forge options can go in the `PS_ENGINE_ARGS` environment variable.
+
 ## Using your own generator
 
 Anything that answers the Automatic1111 / Forge API (`POST /sdapi/v1/txt2img`) will do - a Forge or
