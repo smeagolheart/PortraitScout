@@ -145,6 +145,7 @@ DEFAULTS: dict = {
                   "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
                   "human face holds a dwarf's to human proportions and shaves his beard.",
         "monster": {"strength": 0.74, "steps": 8, "blur": 0, "hulk_strength": 0.85, "edit": 0.85},
+        "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"],
         "drop": ["narrow face with high sharp cheekbones", "a pointed chin", "a mostly human face touched with elven blood"],
         "_drop": "Started from a bank face, a picture leaves out the words that would paint a face of their own over "
                  "it: these, and the face shape, nose, mouth and brows of feature_terms and vary_terms. The race's "
@@ -1322,10 +1323,17 @@ def bank_root(settings: dict) -> Path:
     return p if p.is_absolute() else Path(__file__).resolve().parent.parent / p
 
 
-def bank_scale(settings: dict) -> float:
-    """How big a bank face is painted, against the bank picture: below 1 for a little more head and shoulders."""
+def bank_scale(settings: dict, text: str = "") -> float:
+    """How big a bank face is painted, against the bank picture: below 1 for a little more head and shoulders.
+    A stout race's own (face_bank.scale_by_race: a dwarf's head at a human's size sat on a body too small)."""
+    fb = settings.get("face_bank") or {}
     try:
-        return max(0.6, min(1.0, float((settings.get("face_bank") or {}).get("scale", 0.8))))
+        base = float(fb.get("scale", 0.8))
+        for race_, sc_ in (fb.get("scale_by_race") or {}).items():
+            if not str(race_).startswith("_") and re.search(rf"\b{re.escape(str(race_))}\b", str(text or "").lower()):
+                base = float(sc_)
+                break
+        return max(0.5, min(1.0, base))
     except (TypeError, ValueError):
         return 0.8
 
@@ -1563,12 +1571,18 @@ def bank_beard(text: str) -> bool:
                           str(text or "").lower()))
 
 
-def bank_body(settings: dict, face: str = "") -> Optional[bytes]:
+def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]:
     """A painted head-and-shoulders picture from faces/_bodies for bank_fill, of the face's gender when the
-    face's path says it (male_*.png, female_*.png), any of them otherwise; None when there are none."""
+    face's path says it (male_*.png, female_*.png), any of them otherwise; None when there are none. A broad
+    race (face_bank.broad: dwarves) takes the broader men's shoulders whatever its gender - a dwarf woman on a
+    bodice came out narrow, not stout."""
     d = bank_root(settings) / "_bodies"
     parts = {x.lower() for x in Path(face).parts}
     sex = "female" if "female" in parts else "male" if "male" in parts else ""
+    low_ = str(text or "").lower()
+    if sex == "female" and any(re.search(rf"\b{re.escape(str(b_))}\b", low_)
+                               for b_ in ((settings.get("face_bank") or {}).get("broad") or [])):
+        sex = "male"
     try:
         got = [f for f in d.iterdir() if f.suffix.lower() in _FACE_EXT and (not sex or f.stem.startswith(sex + "_"))]
         return random.choice(got).read_bytes() if got else None

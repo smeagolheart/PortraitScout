@@ -6337,10 +6337,10 @@ def run_gui() -> None:
             if mon_ and len(mon_) > 3 and mon_[3] and hasattr(pg_, "bank_hulk"):   # an ogre: a small head on a
                 data = pg_.bank_hulk(data, text)                     # huge body   # type: ignore[attr-defined]
             elif mon_:                                               # a monster: only the face's shape and light
-                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_)), pg_.bank_scale(gs_),   # type: ignore[attr-defined]
+                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text),   # type: ignore[attr-defined]
                                      blur=float(mon_[2]))
             else:
-                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_)), pg_.bank_scale(gs_), pg_.bank_beard(text),   # type: ignore[attr-defined]
+                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text), pg_.bank_beard(text),   # type: ignore[attr-defined]
                                      pg_.bank_bald(text), pg_.bank_wide(text), pg_.bank_bare(text),
                                      pg_.bank_nose(text), pg_.bank_ears(text),
                                  chin="child" in Path(str(p_)).parts)   # type: ignore[attr-defined]
@@ -9858,8 +9858,8 @@ def run_gui() -> None:
                             and "faces" in Path(init_was).parts:
                         mon_ = pg.bank_monster(gs, desc_var.get(), race_v.get())   # type: ignore[attr-defined]
                         ini_ = pg.bank_hulk(ini_, desc_var.get()) if mon_ and len(mon_) > 3 and mon_[3] else \
-                            pg.bank_fill(ini_, pg.bank_body(gs, init_was), pg.bank_scale(gs), blur=float(mon_[2])) if mon_ else \
-                            pg.bank_fill(ini_, pg.bank_body(gs, init_was), pg.bank_scale(gs), pg.bank_beard(desc_var.get()),
+                            pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()), blur=float(mon_[2])) if mon_ else \
+                            pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()), pg.bank_beard(desc_var.get()),
                                            pg.bank_bald(desc_var.get()), pg.bank_wide(desc_var.get()),
                                            pg.bank_bare(desc_var.get()), pg.bank_nose(desc_var.get()),
                                            pg.bank_ears(desc_var.get()), chin="child" in Path(init_was).parts)   # type: ignore[attr-defined]
