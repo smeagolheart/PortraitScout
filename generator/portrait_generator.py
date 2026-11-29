@@ -360,8 +360,8 @@ DEFAULTS: dict = {
                   "a downturned mouth"],
         "eyes": ["wide-set green eyes", "deep-set gray eyes", "heavy-lidded dark eyes", "pale blue eyes",
                  "narrow amber eyes", "warm brown eyes"],
-        "hair": {"short neat hair": 14, "close-cropped hair": 12, "short untidy hair": 12, "shaggy hair to the ears": 10, "a plain short cut": 8, "wavy hair to the jaw": 8, "curly hair": 6, "hair tied back in a short tail": 6, "shoulder-length hair": 6, "long loose hair": 4, "hair shaved at the sides": 3, "a tangled mane": 3, "short spiky hair": 2, "a single braid": 1, "dreadlocks": 5, "hair bound with leather cords and small beads": 2},
-        "hair_female": {"long loose hair": 14, "hair tied back in a tail": 12, "wavy hair to the shoulders": 12, "hair pinned up in a knot": 10, "long straight hair": 10, "curly hair": 8, "a thick plait over one shoulder": 6, "short practical hair": 5, "a messy braid": 4, "a tangled mane": 3, "dreadlocks": 5, "long hair with small beaded tassels": 2},
+        "hair": {"short neat hair": 14, "close-cropped hair": 12, "short untidy hair": 12, "shaggy hair to the ears": 10, "a plain short cut": 8, "wavy hair to the jaw": 8, "curly hair": 6, "hair tied back in a short tail": 6, "shoulder-length hair": 6, "long loose hair": 4, "hair shaved at the sides": 3, "a tangled mane": 3, "short spiky hair": 2, "a single braid": 1, "dreadlocks": 5, "hair bound with leather cords and small beads": 2, "long hair with two thin braids, each threaded with a few small metal beads": 4, "hair with small metal cuffs clamped on a few locks": 3},
+        "hair_female": {"long loose hair": 14, "hair tied back in a tail": 12, "wavy hair to the shoulders": 12, "hair pinned up in a knot": 10, "long straight hair": 10, "curly hair": 8, "a thick plait over one shoulder": 6, "short practical hair": 5, "a messy braid": 4, "a tangled mane": 3, "dreadlocks": 5, "long hair with small beaded tassels": 2, "long hair with two thin braids clasped in small metal cuffs": 5, "long hair with a few small metal beads and two thin braids": 5},
         "hair_color": {"brown": 40, "black": 30, "dark brown": 15, "blond": 8, "auburn": 4, "red": 3},
         "_hair_color": "How often each hair color comes up, out of the total. Gray and white are not here: they "
                        "come with age - old_hair_color is used instead once the face is fifty or older.",
@@ -473,7 +473,7 @@ DEFAULTS: dict = {
                   "seed). A list called beard is for men only. An empty choice adds nothing (a gnome without a "
                   "beard).",
         "drow": {"eyes": {"red eyes": 60, "violet eyes": 25, "pale lavender eyes": 15}},
-        "dwarf": {"face": {"a broad, plump face, wider than it is long": 25, "a broad, craggy, weathered face": 25, "a square, heavy-jawed face": 20, "a round, jowly face": 15, "a broad, flat face, wider than it is long": 15}, "cheeks": {"heavy round ruddy cheeks": 30, "wind-burned, ruddy cheeks": 20, "a soot-darkened, weathered complexion": 15, "deep lines around the eyes": 15, "": 20}, "beard": {"a long, full, bushy beard reaching halfway down his chest": 45, "a long braided beard reaching halfway down his chest": 25, "a long beard reaching halfway down his chest, bound with metal rings": 8, "a long forked beard reaching halfway down his chest": 18}},
+        "dwarf": {"face": {"a broad, plump face, wider than it is long": 25, "a broad, craggy, weathered face": 25, "a square, heavy-jawed face": 20, "a round, jowly face": 15, "a broad, flat face, wider than it is long": 15}, "cheeks": {"heavy round ruddy cheeks": 30, "wind-burned, ruddy cheeks": 20, "a soot-darkened, weathered complexion": 15, "deep lines around the eyes": 15, "": 20}, "beard": {"a long, full, bushy beard reaching halfway down his chest": 40, "a long braided beard reaching halfway down his chest": 25, "a long beard reaching halfway down his chest, bound with metal rings": 8, "a long forked beard reaching halfway down his chest": 18, "a long beard reaching halfway down his chest, with two thin braids at the chin, each ending in a single metal bead": 8}},
         "gnome": {"nose": {"a very large, long, pointed nose": 25, "a big bulbous nose": 20, "a long hooked nose": 15, "a broad round nose": 15, "a long upturned nose": 10, "a big crooked nose": 15}, "ears": {"big ears tapering to points": 40, "large pointed ears sticking out sideways": 30, "long swept-back pointed ears": 15, "big ears with round-tipped points": 15}, "eyes": {"bright twinkling eyes under bushy eyebrows": 25, "small sharp eyes under wild white eyebrows": 15, "large curious eyes": 20, "heavy-lidded sleepy eyes": 10, "keen dark eyes under thick brows": 20}, "lines": {"deep wrinkles and laugh lines": 30, "apple cheeks": 20, "a deeply lined forehead": 15, "crow's feet": 15, "": 20}, "beard": {"a short wispy beard": 50, "a thin goatee": 30, "": 20}},
         "kobold": {"hide": {"rust-red scaly hide": 35, "dull brick-red scaly hide": 20, "dark red-brown scaly hide": 20, "mottled orange and brown scaly hide": 15, "faded gray-red scaly hide": 10}, "horns": {"two small backswept horns": 40, "two short stubby horns": 25, "long curved horns": 20, "one horn broken off short": 15}, "eyes": {"small beady red eyes": 50, "small beady yellow eyes": 25, "small beady orange eyes": 25}, "mark": {"": 40, "a scar across the snout": 20, "a chipped tooth": 15, "a ragged frill behind the jaw": 10, "a notched horn": 15}},
         "halfling": {"face": {"a broad, round face with rosy cheeks": 30, "a broad face with freckled cheeks": 20, "a broad, weathered face": 25, "a broad, plump face with a double chin": 15, "a broad face with a strong jaw": 10}, "hair": {"a head of thick tight curls": 35, "loose brown curls": 20, "short curly hair": 20, "curly hair tied back": 10, "thinning curly hair": 15}, "nose": {"a button nose": 40, "a small upturned nose": 25, "a broad snub nose": 20, "": 15}},
@@ -1392,13 +1392,25 @@ _BEARD_CLAUSE = re.compile(r"(?:^|, )((?:a |an )?[^,]*\bbeard\b[^,]*(?:, (?:boun
 
 
 def beard_split(text: str) -> Tuple[str, str]:
-    """(the words without their long beard, the beard) - or (the words, "") when no long beard is asked for."""
+    """(the words without their long beard, the beard) - or (the words, "") when no long beard is asked for.
+    The beard is the whole phrase, commas and all: from the "a ..." that starts it ("a long, full, bushy beard")
+    to its tail ("..., bound with metal rings", "..., worked into thin braids tipped with metal beads")."""
+    text = str(text or "")
     if not bank_beard(text):
         return text, ""
-    m = _BEARD_CLAUSE.search(str(text or ""))
+    m = re.search(r"\bbeard\b", text, re.I)
     if not m:
         return text, ""
-    return (text[:m.start()] + text[m.end():]).strip(", "), m.group(1).strip()
+    start = max(text.rfind(", a ", 0, m.start()), text.rfind(", an ", 0, m.start()))
+    start = start + 2 if start >= 0 else (0 if re.match(r"an? ", text) else text.rfind(", ", 0, m.start()) + 2)
+    end = text.find(",", m.end())
+    end = len(text) if end < 0 else end
+    while True:                                                  # its tail goes with it
+        t_ = re.match(r",\s*((?:bound with|metal rings|worked into|braided|tipped with|tied with|with |each )[^,]*)", text[end:])
+        if not t_:
+            break
+        end += t_.end()
+    return (text[:start].rstrip(", ") + text[end:]).strip(", "), text[start:end].strip(", ")
 
 
 def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
