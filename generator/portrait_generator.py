@@ -1364,7 +1364,13 @@ def bank_trim(settings: dict, text: str) -> str:
         for k in keys:
             v = src.get(k) or []
             phrases += [str(x) for x in (v if isinstance(v, list) else list(v)) if str(x).strip()]
-    phrases = sorted({p for p in phrases if not _BANK_KEEP.search(p)}, key=len, reverse=True)
+    phrases = [p for p in phrases if not _BANK_KEEP.search(p)]
+    own_: List[str] = [str(x) for x in (ft.get("mark") or []) if str(x).strip()]   # what one creature always has:
+    for picks_ in (settings.get("race_picks") or {}).values():   # its mark ("one eye paler" was on every candidate)
+        if isinstance(picks_, dict):                             # and its race's face and cheeks - the photo
+            for slot_ in ("face", "cheeks"):                     # gives each candidate its own instead
+                own_ += [str(x) for x in (picks_.get(slot_) or {}) if str(x).strip()]
+    phrases = sorted(set(phrases + own_), key=len, reverse=True)
     out = []
     for side in str(text or "").split("||"):                    # the face and the clothes halves of Vary words
         parts = [x for x in (y.strip() for y in side.split(",")) if x]
