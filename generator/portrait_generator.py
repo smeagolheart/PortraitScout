@@ -1413,6 +1413,24 @@ def beard_split(text: str) -> Tuple[str, str]:
     return (text[:start].rstrip(", ") + text[end:]).strip(", "), text[start:end].strip(", ")
 
 
+_HAIR_COLOR = re.compile(r"\b((?:dark |light |pale |graying |grizzled |iron-|salt-and-pepper |snow-|silvery? |steel )?"
+                         r"(?:white|gray|grey|silver|black|brown|blond|blonde|red|auburn|ginger|copper|sandy|chestnut|"
+                         r"golden|fair))\s+hair\b", re.I)
+
+
+def beard_color(text: str) -> str:
+    """The color a beard painted on afterwards should have: the hair's. An old one's white or gray wins over the
+    creature file's color ("thin white hair" from Ancient and "black hair" from its file: white) - painted with no
+    color at all, an ancient dwarf got a fine blond beard."""
+    found = [m.group(1).lower() for m in _HAIR_COLOR.finditer(str(text or ""))]
+    old = [c for c in found if re.search(r"white|gray|grey|silver|salt|grizzled|iron", c)]
+    if old:
+        return old[0]
+    if re.search(r"\b(ancient|very old|elderly|aged|old)\b", str(text or "").lower()) and not found:
+        return "gray"
+    return found[0] if found else ""
+
+
 def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
     """A long beard painted on afterwards, like Change it does it: the first pass keeps the bank face's own
     mouth, chin and jaw - painted over with a beard shape before, only the eyes were the photo's and every
@@ -1424,9 +1442,14 @@ def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
     if fb.get("off"):
         return None
     who = "her" if re.search(r"\b(female|woman)\b", str(text or "").lower()) else "him"
+    color = beard_color(text)
+    if color and not re.search(rf"\b{re.escape(color.split()[-1])}\b", beard, re.I):
+        beard = re.sub(r"\b(beard)\b", f"{color} beard", beard, count=1)   # "a long braided white beard"
     long_ = re.sub(r"\s*,?\s*,", ",", re.sub(r"\s*\breaching halfway down (his|her) chest\b", "", beard)).strip(", ")
-    words = (f"Give {who} {long_}: a very long beard that covers the chin and neck and reaches halfway down the chest"
-             if "halfway" in beard else f"Give {who} {beard}")
+    long_ = re.sub(r"\s*,?\s*,", ",", re.sub(r"\s*\breaching halfway down (his|her) chest\b", "", beard)).strip(", ")
+    same_ = f", the same color as {'her' if who == 'her' else 'his'} hair"
+    words = (f"Give {who} {long_}: a very long beard{same_}, that covers the chin and neck and reaches halfway down "
+             f"the chest" if "halfway" in beard else f"Give {who} {beard}{same_}")
     keep = str((settings.get("edit_terms") or {}).get("keep") or "Keep everything else exactly the same.")
     try:
         return (f"{words}. {keep}", float(fb.get("strength", 1.0)), int(fb.get("steps", 4)))
