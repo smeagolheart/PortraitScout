@@ -6277,6 +6277,8 @@ def run_gui() -> None:
         if not desc or not hasattr(pg_, "monster_edit") or "faces" not in Path(str(src or "")).parts:
             return {}
         ed_ = pg_.monster_edit(gs_, desc, race, anim)                # type: ignore[attr-defined]
+        if not ed_ and hasattr(pg_, "beard_edit") and not (hasattr(pg_, "bank_monster") and pg_.bank_monster(gs_, desc, race)):
+            ed_ = pg_.beard_edit(gs_, desc)                          # a long beard, painted on afterwards
         return {"then_edit": ed_} if ed_ else {}
 
     def start_steps(pg_: object, gs_: dict, desc: str = "", race: str = "") -> Optional[int]:
@@ -6340,7 +6342,8 @@ def run_gui() -> None:
                 data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text),   # type: ignore[attr-defined]
                                      blur=float(mon_[2]))
             else:
-                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text), pg_.bank_beard(text),   # type: ignore[attr-defined]
+                data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text),
+                                     pg_.bank_beard(text) and not (hasattr(pg_, "beard_edit") and pg_.beard_edit(gs_, text)),   # type: ignore[attr-defined]
                                      pg_.bank_bald(text), pg_.bank_wide(text), pg_.bank_bare(text),
                                      pg_.bank_nose(text), pg_.bank_ears(text),
                                  chin="child" in Path(str(p_)).parts)   # type: ignore[attr-defined]
@@ -9880,7 +9883,8 @@ def run_gui() -> None:
                         mon_ = pg.bank_monster(gs, desc_var.get(), race_v.get())   # type: ignore[attr-defined]
                         ini_ = pg.bank_hulk(ini_, desc_var.get()) if mon_ and len(mon_) > 3 and mon_[3] else \
                             pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()), blur=float(mon_[2])) if mon_ else \
-                            pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()), pg.bank_beard(desc_var.get()),
+                            pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()),
+                                           pg.bank_beard(desc_var.get()) and not (hasattr(pg, "beard_edit") and pg.beard_edit(gs, desc_var.get())),
                                            pg.bank_bald(desc_var.get()), pg.bank_wide(desc_var.get()),
                                            pg.bank_bare(desc_var.get()), pg.bank_nose(desc_var.get()),
                                            pg.bank_ears(desc_var.get()), chin="child" in Path(init_was).parts)   # type: ignore[attr-defined]

@@ -146,6 +146,10 @@ DEFAULTS: dict = {
                   "human face holds a dwarf's to human proportions and shaves his beard.",
         "monster": {"strength": 0.74, "steps": 8, "blur": 0, "hulk_strength": 0.85, "edit": 0.85},
         "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"],
+        "beard_edit": {"strength": 1.0, "steps": 4},
+        "_beard_edit": "A long beard on a bank face is painted on afterwards, as Change it does: painted over the "
+                       "photo's chin first, only its eyes were left and every dwarf came out one face. off: true "
+                       "to paint it in one pass again.",
         "drop": ["narrow face with high sharp cheekbones", "a pointed chin", "a mostly human face touched with elven blood"],
         "_drop": "Started from a bank face, a picture leaves out the words that would paint a face of their own over "
                  "it: these, and the face shape, nose, mouth and brows of feature_terms and vary_terms. The race's "
@@ -251,7 +255,7 @@ DEFAULTS: dict = {
         "_about": "Right-click a picture > Change expression / Change it...: the picture is repainted from itself in "
                   "edit mode (the model keeps the person and changes only what it is told). keep = what is said "
                   "after the change; expressions = the list offered, name: words.",
-        "keep": "Paint the whole picture crisp and sharp, the neck, shoulders and clothes in full detail with no haze or smudge. Keep everything else the same: the same person, pose, lighting, background and painting "
+        "keep": "Keep everything else exactly the same: the same person, pose, lighting, background and painting "
                 "style.",
         "expressions": {"Neutral": "a calm, neutral expression", "Smiling": "a warm smile", "Stern": "a stern, hard look", "Sad": "a sad, downcast look", "Anxious": "an anxious, worried look with a furrowed brow", "Tired": "a tired, weary look", "Smug": "a smug, sly half-smile", "Surprised": "a surprised look, raised eyebrows", "Angry": "an angry scowl"},
     },
@@ -1377,9 +1381,45 @@ def bank_trim(settings: dict, text: str) -> str:
         joined = ", ".join(parts)
         for p in phrases:                                        # whole phrases only, at comma boundaries
             joined = re.sub(r"(^|, )" + re.escape(p) + r"(?=,|$)", "", joined).strip(", ")
+        if beard_edit(settings, joined):                         # painted on afterwards (beard_edit): the first
+            joined = beard_split(joined)[0]                      # pass keeps the photo's own mouth and chin
         lead = "!" if side.strip().startswith("!") and not joined.startswith("!") else ""
         out.append(lead + joined)
     return " || ".join(x for x in out if x) if "||" in str(text or "") else out[0]
+
+
+_BEARD_CLAUSE = re.compile(r"(?:^|, )((?:a |an )?[^,]*\bbeard\b[^,]*(?:, (?:bound with )?metal rings)?)", re.I)
+
+
+def beard_split(text: str) -> Tuple[str, str]:
+    """(the words without their long beard, the beard) - or (the words, "") when no long beard is asked for."""
+    if not bank_beard(text):
+        return text, ""
+    m = _BEARD_CLAUSE.search(str(text or ""))
+    if not m:
+        return text, ""
+    return (text[:m.start()] + text[m.end():]).strip(", "), m.group(1).strip()
+
+
+def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
+    """A long beard painted on afterwards, like Change it does it: the first pass keeps the bank face's own
+    mouth, chin and jaw - painted over with a beard shape before, only the eyes were the photo's and every
+    dwarf came out one face. (prompt, strength, steps), or None for no long beard."""
+    _rest, beard = beard_split(text)
+    if not beard:
+        return None
+    fb = (settings.get("face_bank") or {}).get("beard_edit") or {}
+    if fb.get("off"):
+        return None
+    who = "her" if re.search(r"\b(female|woman)\b", str(text or "").lower()) else "him"
+    long_ = re.sub(r"\s*,?\s*,", ",", re.sub(r"\s*\breaching halfway down (his|her) chest\b", "", beard)).strip(", ")
+    words = (f"Give {who} {long_}: a very long beard that covers the chin and neck and reaches halfway down the chest"
+             if "halfway" in beard else f"Give {who} {beard}")
+    keep = str((settings.get("edit_terms") or {}).get("keep") or "Keep everything else exactly the same.")
+    try:
+        return (f"{words}. {keep}", float(fb.get("strength", 1.0)), int(fb.get("steps", 4)))
+    except (TypeError, ValueError):
+        return (f"{words}. {keep}", 1.0, 4)
 
 
 def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[float, int, float]]:

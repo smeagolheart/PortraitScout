@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Long beards are painted on afterwards, so every dwarf has his own face.** A long beard used to be painted over the bank photo's chin and neck before the picture started, which left only the photo's eyes: every dwarf came out one face with different eyes. Now the first pass paints the dwarf from the whole photo - mouth, chin and jaw included - and a second pass adds the beard the way Change it does ("Give him a long braided beard...", `face_bank.beard_edit`). The creature's own beard style is kept: braided, forked, ringed.
+- **Change it keeps its own wording again.** A sharpness line meant for the monster pass had slipped into Change it's "keep everything else" words.
 - **The gallery's Race filter lists the races again.** It was empty: the Pool tab's own race picker had the same name in the code, and the gallery's list went to the Pool's.
 - **Video memory in Setup's Defaults:** Normal, Low (8-12 GB), Very low (about 6 GB) or No graphics card - passed to the engine as its own switch (Forge Neo's `--lowvram`, `--novram`, `--cpu`; the older Forge's `--always-low-vram`...), from its next start. Slower, but a smaller card, or none, can generate.
 - **Your own generator, said up front:** the README's requirements list it beside the two set-up engines - anything with the Automatic1111 / Forge API, with any model, on this PC or another.
