@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- **Fewer ringed dwarf beards.** About one dwarf in twelve now has a beard bound with metal rings (was one in four by the built-in weights, and more where an older settings file held a second wording of it); full and bushy is the most common.
 - **Long beards are painted on afterwards, so every dwarf has his own face.** A long beard used to be painted over the bank photo's chin and neck before the picture started, which left only the photo's eyes: every dwarf came out one face with different eyes. Now the first pass paints the dwarf from the whole photo - mouth, chin and jaw included - and a second pass adds the beard the way Change it does ("Give him a long braided beard...", `face_bank.beard_edit`). The creature's own beard style is kept: braided, forked, ringed.
 - **Change it keeps its own wording again.** A sharpness line meant for the monster pass had slipped into Change it's "keep everything else" words.
 - **The gallery's Race filter lists the races again.** It was empty: the Pool tab's own race picker had the same name in the code, and the gallery's list went to the Pool's.
