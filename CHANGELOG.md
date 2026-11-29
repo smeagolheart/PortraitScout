@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- **The gallery's Race filter lists the races again.** It was empty: the Pool tab's own race picker had the same name in the code, and the gallery's list went to the Pool's.
 - **Video memory in Setup's Defaults:** Normal, Low (8-12 GB), Very low (about 6 GB) or No graphics card - passed to the engine as its own switch (Forge Neo's `--lowvram`, `--novram`, `--cpu`; the older Forge's `--always-low-vram`...), from its next start. Slower, but a smaller card, or none, can generate.
 - **Your own generator, said up front:** the README's requirements list it beside the two set-up engines - anything with the Automatic1111 / Forge API, with any model, on this PC or another.
 - **Start Portrait Scout.bat.** Double-click it to start Portrait Scout: it checks for Python 3.8 or newer, tkinter and Pillow first and says what is missing, instead of a black window that closes at once. If Portrait Scout itself cannot start, the error is shown in a window and kept in `temp\portrait_scout_error.txt` to send along.

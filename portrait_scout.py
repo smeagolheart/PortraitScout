@@ -4196,11 +4196,11 @@ def run_gui() -> None:
             k_ = str(o.get("race") or "").strip()
             if k_:
                 seen_[k_] = seen_.get(k_, 0) + 1
-        race_box.config(values=["All"] + [f for f in sorted(seen_, key=str.lower)])
-    race_box = ttk.Combobox(fbar, textvariable=race_pick, width=14, state="readonly", postcommand=race_list)
-    race_box.pack(side="left")
-    race_box.bind("<<ComboboxSelected>>", lambda e: chip_changed())
-    tooltip(race_box, "Show only creatures of one race (from their creature file), in the gallery and the "
+        gal_race_box.config(values=["All"] + [f for f in sorted(seen_, key=str.lower)])
+    gal_race_box = ttk.Combobox(fbar, textvariable=race_pick, width=14, state="readonly", postcommand=race_list)
+    gal_race_box.pack(side="left")
+    gal_race_box.bind("<<ComboboxSelected>>", lambda e: chip_changed())
+    tooltip(gal_race_box, "Show only creatures of one race (from their creature file), in the gallery and the "
                       "Expanded view.")
 
     def chip_changed(*_a: object) -> None:
