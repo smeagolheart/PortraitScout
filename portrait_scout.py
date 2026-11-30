@@ -9888,9 +9888,10 @@ def run_gui() -> None:
                                            pg.bank_bald(desc_var.get()), pg.bank_wide(desc_var.get()),
                                            pg.bank_bare(desc_var.get()), pg.bank_nose(desc_var.get()),
                                            pg.bank_ears(desc_var.get()), chin="child" in Path(init_was).parts)   # type: ignore[attr-defined]
-                    if ini_ and bank_person(pg, gs, init_was, desc_var.get(), race_v.get()):
-                        pr, ng = prompt_now(trim=True)                # the photo's face, not the words'
-                    eng.generate(pr, ng, n,                           # type: ignore[attr-defined]
+                    pr_w, ng_w = pr, ng                           # a name of its own: assigning pr here would
+                    if ini_ and bank_person(pg, gs, init_was, desc_var.get(), race_v.get()):   # make it local to
+                        pr_w, ng_w = prompt_now(trim=True)            # work(), and Restyle reads it further up
+                    eng.generate(pr_w, ng_w, n,                       # type: ignore[attr-defined]
                                  lambda k, d, s=(init_was if ini_ else ""): on_image(k, d, "", s), seed_,
                                  **({"init": ini_, "strength": start_strength(pg, gs, desc_var.get(), race_v.get()),
                                      "steps": start_steps(pg, gs, desc_var.get(), race_v.get()),
