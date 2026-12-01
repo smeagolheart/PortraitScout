@@ -529,6 +529,24 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
                         by_script[d].append(inf)
                 script_of.setdefault(d, sn)
 
+    # Plenty of creatures carry no dialog of their own: the map hands them one as it places them. That is the
+    # engine's own assignment, so it names the speaker as surely as the creature file would.
+    by_area: Dict[str, List[dict]] = {}
+    area_of: Dict[str, str] = {}
+    if orphans:
+        progress("Looking for dialogs the maps hand out...")
+        areas_ = game.names(T_ARE)
+        for k, an in enumerate(areas_):
+            if k % 300 == 0:
+                progress(f"Looking for dialogs the maps hand out... {k}/{len(areas_)}")
+            upto = are_actor_count(game.get(an, T_ARE, 0x5C) or b"")
+            for cn_, dn_ in (are_actors(game.get(an, T_ARE, upto) or b"") if upto else []):
+                #                                      the actor table only, not the whole map
+                if dn_ in orphans and cn_ in cre_by_name:
+                    if cre_by_name[cn_] not in by_area.setdefault(dn_, []):
+                        by_area[dn_].append(cre_by_name[cn_])
+                    area_of.setdefault(dn_, an)
+
     def by_name(dlg: str) -> Tuple[List[dict], str, str]:
         """(creature files, how): 'dialog' = the creature's own dialog field points here, 'name' = same file name,
         'script' = no creature names it, but a script a creature runs starts it, 'scriptname' = a creature runs a
@@ -577,6 +595,8 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
         got = by_name(dlg)
         if got[1] not in ("", "guess"):                              # dialog, name, related: nothing beats those
             return got
+        if dlg in by_area:                                           # a map places a creature carrying this dialog
+            return by_area[dlg], "area", area_of.get(dlg, "")
         if dlg in by_script:                                         # a script starts it; its owner is the speaker
             return by_script[dlg], "script", script_of.get(dlg, "")
         if dlg in cre_by_script:                                     # a creature runs a script of the same name
@@ -713,7 +733,12 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     for r in out:
         notes: List[str] = []
         for dn, how in r["how"]:
-            if how not in ("", "guess", "related", "script", "scriptname"):
+            if how not in ("", "guess", "related", "script", "scriptname", "area"):
+                continue
+            if how == "area":
+                notes.append(f"No creature file points at dialog {dn}. The map {r['via'].get(dn, '')} places these "
+                             f"creature files carrying it: {', '.join(r['cre_list'])}. The game gives a creature its "
+                             "dialog as it puts it on the map, so the lines are theirs.")
                 continue
             if how == "scriptname":
                 notes.append(f"No creature file points at dialog {dn}, but {', '.join(r['cre_list'])} runs a script "
@@ -980,12 +1005,9 @@ _INLINE_D = re.compile(r"<<<<<<<<[ \t]*(\S[^\r\n]*?\.d)[ \t]*\r?\n(.*?)\r?\n>>>>
 _LOAD_TRA = re.compile(r"\b(?:LOAD_TRA|WITH_TRA)((?:\s+" + _TP2_STR + ")+)", re.I)
 
 
-def read_are_actors(path: str) -> List[Tuple[str, str]]:
-    """(CREATURE FILE, DIALOG) of the actors an area file places with a dialog of their own."""
-    try:
-        b = open(path, "rb").read()
-    except OSError:
-        return []
+def are_actors(b: bytes) -> List[Tuple[str, str]]:
+    """(CREATURE FILE, DIALOG) of the actors an area places with a dialog of their own. Plenty of creatures carry
+    no dialog in their own file: the map hands them one as it places them, and that is the engine's assignment."""
     if b[:8] != b"AREAV1.0" or len(b) < 0x5C:
         return []
     off, cnt = struct.unpack_from("<I", b, 0x54)[0], struct.unpack_from("<H", b, 0x58)[0]
@@ -998,6 +1020,22 @@ def read_are_actors(path: str) -> List[Tuple[str, str]]:
         if dlg and dlg != "NONE" and cre:
             out.append((cre, dlg))
     return out
+
+
+def are_actor_count(b: bytes) -> int:
+    """How far into an area file its actor table runs, so only that much need be read."""
+    if b[:8] != b"AREAV1.0" or len(b) < 0x5C:
+        return 0
+    off, cnt = struct.unpack_from("<I", b, 0x54)[0], struct.unpack_from("<H", b, 0x58)[0]
+    return off + 0x110 * cnt if cnt else 0
+
+
+def read_are_actors(path: str) -> List[Tuple[str, str]]:
+    """are_actors for an area file on disk."""
+    try:
+        return are_actors(open(path, "rb").read())
+    except OSError:
+        return []
 _TABLE_RE = re.compile(r"\bAPPEND\s+[~\"][^~\"]*?(pdialog|interdia|bdialog)[^~\"]*\.2da[~\"]\s+(" + _TP2_STR + ")", re.I)
 _USING_RE = re.compile(r"\bCOMPILE\b((?:\s+(?:EVAL(?:UATE_BUFFER)?|" + _TP2_STR + r"))+)\s*USING((?:\s+" + _TP2_STR + ")+)", re.I)
 _VAR_RE = re.compile(r"%([A-Za-z0-9_#!\-]+)%")
@@ -2669,8 +2707,14 @@ def load_settings() -> dict:
 
 
 def save_settings(d: dict) -> None:
+    """Write the settings whole, then swap them in. Written in place, a save interrupted half way (the file is
+    about a megabyte) left no proposals, no crops and no kept faces at all."""
     try:
-        SETTINGS.write_text(json.dumps(d), encoding="utf-8")
+        tmp = SETTINGS.parent / "temp"
+        tmp.mkdir(exist_ok=True)
+        hold = tmp / (SETTINGS.name + ".writing")
+        hold.write_text(json.dumps(d), encoding="utf-8")
+        os.replace(hold, SETTINGS)
     except OSError:
         pass
 
@@ -2760,6 +2804,17 @@ def made_from(name: str) -> str:
     """The creature file a generated picture was made for, which is what says who is in it."""
     m = POOL_MADE.match(name)
     return m.group(2).upper() if m else ""
+
+
+def center_on(win: object, over: object) -> None:
+    """Put a window in the middle of the one it was opened from, not in the corner of the screen."""
+    try:
+        win.update_idletasks()                                       # type: ignore[attr-defined]
+        x = over.winfo_rootx() + max(0, (over.winfo_width() - win.winfo_width()) // 2)      # type: ignore[attr-defined]
+        y = over.winfo_rooty() + max(0, (over.winfo_height() - win.winfo_height()) // 3)    # type: ignore[attr-defined]
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")                    # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - a window that will not place itself is still usable
+        pass
 
 
 def esc_closes(w: object) -> None:
@@ -2925,18 +2980,47 @@ def cre_portrait(game: object, name: str) -> Tuple[str, int]:
 ANIMAL_WORDS = {"cat", "dog", "wolf", "warg", "jackal", "hound", "mastiff", "fox", "horse", "pony", "mule", "bear",
                 "rat", "bird", "chicken", "hen", "cow", "ox", "deer", "stag", "boar", "pig", "goat", "sheep", "rabbit",
                 "squirrel", "badger", "bat", "raven", "crow", "owl", "hawk", "eagle", "snake", "spider", "beetle",
-                "panther", "leopard", "tiger", "lion", "ape", "baboon", "monkey"}
+                "panther", "leopard", "tiger", "lion", "ape", "baboon", "monkey",
+                "dragon", "wyrm", "drake", "wyvern", "worg"}         # not people: no clothes, no human face
 
 
-def is_animal(row: dict) -> bool:
-    """A real animal, going by its race, its animation and its name: a cat, a dog, a wolf..."""
+THING_WORDS = {"golem", "statue", "keg", "barrel", "elemental", "doom", "armor", "construct", "portal",
+               "door", "sword", "chain", "mirror", "crystal", "altar", "shield", "plate", "flesh_golem"}
+MONSTER_WORDS = {"beholder", "flayer", "mindflayer", "myconid", "troll", "basilisk", "gibberling", "slime",
+                 "ooze", "otyugh", "umber", "crawler", "ankheg", "harpy", "ettin", "kuo", "sword_spider",
+                 "mephit", "imp", "quasit"}
+
+
+def style_kind(row: dict) -> str:
+    """Which of the three a creature is painted as: a person, an animal, or a thing. The people styles dress
+    it and give it skin, which is no use to an empty suit of plate or a talking keg."""
     words = set(re.findall(r"[a-z]+", " ".join(str(row.get(k) or "") for k in ("race", "anim", "name")).lower()))
-    return bool(words & ANIMAL_WORDS)
+    if "half" in words and "dragon" in words:                        # a half-dragon is a person with scales
+        return "people"
+    if words & ANIMAL_WORDS or words & MONSTER_WORDS:                # a beholder is painted as a creature,
+        return "animal"                                              # which is nearer the truth than a person
+    if words & THING_WORDS:
+        return "thing"
+    return "people"
 
 
 def animal_style(name: str) -> bool:
     """A generator style meant for animals rather than people."""
     return "animal" in str(name).lower()
+
+
+def thing_style(name: str) -> bool:
+    """A generator style meant for what is not alive: a golem, a statue, a portal."""
+    return "thing" in str(name).lower()
+
+
+def style_kind_of(name: str) -> str:
+    return "animal" if animal_style(name) else "thing" if thing_style(name) else "people"
+
+
+def style_slot(name: str) -> str:
+    """Where the style last used for this kind of creature is remembered."""
+    return "portrait_style_" + style_kind_of(name)
 
 
 MAX_CANDIDATES = 100                                                 # how many pictures one Generate may paint
@@ -3185,7 +3269,7 @@ def touch_up_window(dlg: object, path: str, *, pg: object, gs: dict, r: dict, de
     prev: Dict[str, object] = {}                         # how things stood after the last redraw
 
     def snapshot() -> dict:
-        return {"skin": skin_v.get(), "lips": lips_v.get(), "eyes": eyes_v.get(), "kind": mark_kind.get(), "flip": flip_v.get(),
+        return {"skin": skin_v.get(), "lips": lips_v.get(), "eyes": eyes_v.get(), "kind": mark_kind.get(),
                 "amount": amount.get(), "lipamt": lipamt.get(), "eyeamt": eyeamt.get(),
                 "eyesize": eyesize.get(), "light": light.get(), "catch": catch.get(), "fade": fade.get(),
                 "grime": grime.get(), "creases": creases.get(), "speckles": speckle.get(), "cut": cut_v.get(),
@@ -4042,31 +4126,38 @@ def run_gui() -> None:
     def modpic_changed() -> None:
         st["modpic_only"] = modpic_var.get()
         save_settings(st)
+        try:
+            filters_said()
+        except NameError:                                            # set up before the filter button exists
+            pass
         if state["res"]:
             refresh()
-    pic_tip = ( "Gallery only, and only with a mod folder chosen.\n\nOff: each NPC as it looks in the game now, "
-            "which includes pictures another mod or the installer replaced.\nOn: only the .bmp files the mod folder "
-            "itself holds; an NPC the mod ships no picture for shows none.")
     btns = ttk.Frame(top)
     btns.grid(row=3, column=0, columnspan=6, sticky="ew", pady=(8, 0))
     go_btn = tk.Button(btns, text="Analyze", bg="#2e9e4f", fg="white", activebackground="#25803f",
                        activeforeground="white", font=("TkDefaultFont", 10, "bold"), padx=14, pady=3, relief="raised")
     go_btn.pack(side="left")
-    view_var = tk.StringVar(value="gallery")                     # the portraits are what this is for
+    view_var = tk.StringVar(value="auto" if st.get("gallery_mode", "plain") != "plain" else "gallery")
+    #                                                              the portraits are what this is for
     sty.configure("View.Toolbutton", padding=(12, 4))
     ttk.Radiobutton(btns, text="Gallery", value="gallery", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(16, 0))
-    auto_mode_var = tk.BooleanVar(value=st.get("gallery_mode", "plain") != "plain")
+    auto_mode_var = tk.BooleanVar(value=st.get("gallery_mode", "plain") != "plain")   # what show_view keeps
+    #                                                              in step: the Setup tick and the batch read it
 
-    def auto_mode_changed() -> None:
-        st["gallery_mode"] = "auto" if auto_mode_var.get() else "plain"
-        save_settings(st)
-        view_var.set("gallery")                                      # ticking it shows the gallery either way
+    def gallery_now() -> bool:
+        """The gallery is what is on screen, plain cards or opened out."""
+        return view_var.get() in ("gallery", "auto")
+
+    def show_expanded(on: bool) -> None:
+        """Open the gallery as cards, or as the plain gallery, from somewhere else in the window."""
+        view_var.set("auto" if on else "gallery")
         show_view()
-    am_cb = ttk.Checkbutton(btns, text="Expanded", variable=auto_mode_var, command=auto_mode_changed)
-    am_cb.pack(side="left", padx=(2, 6))
-    tooltip(am_cb, "Expanded: each creature's card opened out, with its new pictures to pick from, the crop and "
-                   "the batch tools (Generate for every creature listed). Off: the usual cards. Off at first; remembered.")
+    am_cb = ttk.Radiobutton(btns, text="Expanded", value="auto", variable=view_var, style="View.Toolbutton",
+                            command=lambda: show_view())
+    am_cb.pack(side="left", padx=(2, 0))
+    tooltip(am_cb, "The gallery with each creature's card opened out: its new pictures to pick from, the crop, "
+                   "and the batch tools. Gallery is the usual cards. Whichever you leave it on is remembered.")
     ttk.Radiobutton(btns, text="Table", value="table", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
     gen_tab_btn = ttk.Radiobutton(btns, text="Propose", value="generate", variable=view_var, style="View.Toolbutton",
@@ -4145,18 +4236,16 @@ def run_gui() -> None:
             "grouped by that face, most lines first.")
     show_skip_var = tk.BooleanVar(value=False)
     party_var = tk.BooleanVar(value=bool(st.get("party_npcs", True)))
-    party_cb = ttk.Checkbutton(fbar, text="Party NPCs", variable=party_var)
-    skip_cb = ttk.Checkbutton(fbar, text="Ignored", variable=show_skip_var)
-    tooltip(skip_cb, "Creatures marked with 'Ignore this creature' on the right-click menu.\n\nOff: left out of the table, the"
-            " gallery and the proposals.\nOn: listed with everybody else, marked (ignored), so you can let one back "
-            "in.")
-    tooltip(party_cb, "NPCs who can join the party, from pdialog.2da and interdia.2da.\n\nOn: listed like everybody else.\nOff:"
-            " left out everywhere - they nearly always have a portrait already.\n\nA creature sharing a script name "
-            "or dialog with one can be caught too.")
 
     pick_var = tk.BooleanVar(value=False)                            # gallery select mode: a box on every card
     gbar2 = ttk.Frame(tab_gal, padding=(0, 0, 0, 4))                 # its own row: the toolbar above is full
     pick_bar = ttk.Frame(gbar2)
+    g_gen = tk.Button(gbar, text="Generation menu", bg="#2e9e4f", fg="white", activebackground="#25803f",
+                      activeforeground="white", font=("TkDefaultFont", 9, "bold"), padx=8, relief="raised",
+                      command=lambda: auto_go())
+    g_gen.pack(side="left", padx=(12, 0))
+    tooltip(g_gen, "Make pictures for every creature listed, the same batch the Expanded view runs. The window "
+                   "that opens says how many and with what; the cards open out to pick from.")
     pick_cb = ttk.Checkbutton(gbar, text="Select", variable=pick_var)
     pick_cb.pack(side="left", padx=(12, 0))
     tooltip(pick_cb, "Put a tick box on every card, so a whole set of creatures can be dealt with at once.")
@@ -4175,35 +4264,67 @@ def run_gui() -> None:
     chip_vars: Dict[str, tk.BooleanVar] = {}
     race_pick = tk.StringVar(value="All")
     keep_vars: List[tk.BooleanVar] = []             # the cards' keep-this-face ticks, while they are on screen
-    ttk.Label(fbar, text="Also show:", foreground="#666").pack(side="left")
-    party_cb.pack(side="left", padx=(6, 0))
-    skip_cb.pack(side="left", padx=(10, 0))
-    ttk.Label(fbar, text="Show only:", foreground="#666").pack(side="left", padx=(24, 0))
+    fmenu = tk.Menu(fbar, tearoff=0)                                 # one button: the bar had ten controls on it
+    fmenu.add_checkbutton(label="Party NPCs", variable=party_var)    # (commands below, once refresh exists)
+    fmenu.add_checkbutton(label="Ignored", variable=show_skip_var)
+    fmenu.add_separator()
     for _lbl, _fn in CHIPS:
         chip_vars[_lbl] = tk.BooleanVar(value=False)
-        _c = ttk.Checkbutton(fbar, text=_lbl, variable=chip_vars[_lbl], command=lambda: chip_changed())
-        _c.pack(side="left", padx=(10, 0))
-        tooltip(_c, "Show only creatures this is true of. Tick as many as you like; a creature has to match "
-                    "all of them.")
-    pic_chk = ttk.Checkbutton(fbar, text="Mod's portraits only", variable=modpic_var, command=modpic_changed)
-    pic_chk.pack(side="left", padx=(24, 0))
-    tooltip(pic_chk, pic_tip)
-    ttk.Label(fbar, text="Race:").pack(side="left", padx=(24, 4))
+        fmenu.add_checkbutton(label=_lbl, variable=chip_vars[_lbl], command=lambda: chip_changed())
+    fmenu.add_checkbutton(label="Mod's portraits only", variable=modpic_var, command=modpic_changed)
+    fmenu.add_separator()
+    race_menu = tk.Menu(fmenu, tearoff=0)
+    fmenu.add_cascade(label="Race", menu=race_menu)
+    fmenu.add_separator()
+    fmenu.add_command(label="Clear filters", command=lambda: clear_filters())
 
     def race_list() -> None:
+        """The races there are to pick from, with how many creatures each has."""
         seen_: Dict[str, int] = {}
         for o in (all_rows() if state.get("res") else []):
             k_ = str(o.get("race") or "").strip()
             if k_:
                 seen_[k_] = seen_.get(k_, 0) + 1
-        gal_race_box.config(values=["All"] + [f for f in sorted(seen_, key=str.lower)])
-    gal_race_box = ttk.Combobox(fbar, textvariable=race_pick, width=14, state="readonly", postcommand=race_list)
-    gal_race_box.pack(side="left")
-    gal_race_box.bind("<<ComboboxSelected>>", lambda e: chip_changed())
-    tooltip(gal_race_box, "Show only creatures of one race (from their creature file), in the gallery and the "
-                      "Expanded view.")
+        race_menu.delete(0, "end")
+        race_menu.add_radiobutton(label="All", value="All", variable=race_pick, command=lambda: chip_changed())
+        for f_ in sorted(seen_, key=str.lower):
+            race_menu.add_radiobutton(label=f"{f_}  ({seen_[f_]})", value=f_, variable=race_pick,
+                                      command=lambda: chip_changed())
+    fmenu.config(postcommand=race_list)
+    filt_btn = ttk.Menubutton(fbar, text="Filters", menu=fmenu, width=8)
+    filt_btn.pack(side="left")
+    tooltip(filt_btn, "What is listed, in the gallery, the table and the proposals. Several can be on at once and "
+                      "a creature has to match them all. Party NPCs and Ignored add to the list; the rest narrow "
+                      "it. Mod's portraits only: show the .bmp files the mod folder itself holds, not what the "
+                      "installed game shows now.")
+    filt_say = tk.StringVar(value="")
+    ttk.Label(fbar, textvariable=filt_say, foreground="#666").pack(side="left", padx=(8, 0))
+
+    def filters_said() -> None:
+        """What is on, in words, beside the button - so a filter is never on without showing."""
+        on_ = [l for l, _f in CHIPS if chip_vars[l].get()]
+        if modpic_var.get():
+            on_.append("mod's portraits only")
+        if str(race_pick.get() or "All") != "All":
+            on_.append(str(race_pick.get()))
+        if not party_var.get():
+            on_.append("no party NPCs")
+        if show_skip_var.get():
+            on_.append("with ignored")
+        filt_say.set(" \u00b7 ".join(on_))
+
+    def clear_filters() -> None:
+        for v_ in chip_vars.values():
+            v_.set(False)
+        race_pick.set("All")
+        was_ = bool(modpic_var.get())
+        modpic_var.set(False)
+        if was_:
+            modpic_changed()
+        chip_changed()
 
     def chip_changed(*_a: object) -> None:
+        filters_said()
         state["page"] = 0
         auto_ui["page"] = 0                                          # the Expanded view's pages too
         refresh()
@@ -4280,7 +4401,7 @@ def run_gui() -> None:
 
     def on_gal_resize(e: object) -> None:
         fix_scrollregion()
-        if view_var.get() == "gallery" and tab_gal.winfo_ismapped() and state["res"] and per_row_now() != state.get("per_row"):
+        if gallery_now() and tab_gal.winfo_ismapped() and state["res"] and per_row_now() != state.get("per_row"):
             if state.get("resize_job"):
                 root.after_cancel(state["resize_job"])                   # type: ignore[arg-type]
             state["resize_job"] = root.after(150, lambda: build_gallery(sorted_rows()))
@@ -4291,10 +4412,10 @@ def run_gui() -> None:
         cv_ = auto_ui.get("canvas")
         return cv_ if cv_ is not None and tab_auto.winfo_ismapped() else gcanvas
     root.bind("<MouseWheel>", lambda e: gal_target().yview_scroll(int(-e.delta / 120), "units")   # type: ignore[attr-defined]
-              if view_var.get() == "gallery" else None)
+              if gallery_now() else None)
 
     def gal_key(what: str, n: int = 1) -> None:
-        if view_var.get() == "gallery":
+        if gallery_now():
             cv_ = gal_target()
             if what == "page":
                 cv_.yview_scroll(n, "pages")                         # type: ignore[attr-defined]
@@ -4304,7 +4425,7 @@ def run_gui() -> None:
                 cv_.yview_moveto(1)                                  # type: ignore[attr-defined]
 
     def gal_arrow(e: object, n: int) -> None:
-        if view_var.get() == "gallery" and e.widget.winfo_class() not in ("TEntry", "Entry"):   # type: ignore[attr-defined]
+        if gallery_now() and e.widget.winfo_class() not in ("TEntry", "Entry"):   # type: ignore[attr-defined]
             gal_target().yview_scroll(n, "units")                    # type: ignore[attr-defined]
 
     root.bind("<Up>", lambda e: gal_arrow(e, -3))
@@ -4742,10 +4863,6 @@ def run_gui() -> None:
         pool_see(int(state["pool_cur"]))                             # type: ignore[arg-type]
         return "break"
 
-    def pool_page(by: int) -> None:
-        state["pool_page"] = max(0, int(state.get("pool_page") or 0) + by)
-        build_pool()
-
     def pool_drop(only: "Optional[List[Path]]" = None) -> None:
         """Delete pictures that came out wrong: the ticked ones, or the one right-clicked. They go for good."""
         gone = list(only) if only else [q for q in pool_list() if str(q) in pool_sel]
@@ -4858,7 +4975,7 @@ def run_gui() -> None:
                 props[rowkey(o)] = os.path.normpath(str(picks[i % len(picks)]))
                 crop_store().pop(rowkey(o), None)
             persist_props()
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             w.destroy()
@@ -4937,11 +5054,13 @@ def run_gui() -> None:
             fbar.pack(fill="x", before=content)
         else:
             fbar.pack_forget()
-        if view_var.get() == "auto":                                 # what the Auto tab was: the gallery's own view
-            view_var.set("gallery")
-            st["gallery_mode"] = "auto"
-            auto_mode_var.set(True)
-        if view_var.get() == "gallery" and st.get("gallery_mode", "plain") == "auto":
+        if view_var.get() in ("gallery", "auto"):                    # the gallery, plain or opened out: one
+            want_ = "auto" if view_var.get() == "auto" else "plain"   # remembers which it was left on
+            if st.get("gallery_mode", "plain") != want_:
+                st["gallery_mode"] = want_
+                save_settings(st)
+            auto_mode_var.set(want_ == "auto")
+        if view_var.get() == "auto":
             tab_auto.pack(fill="both", expand=True)                  # the gallery opens on the batch: two pictures
             build_auto()                                             # a creature, pick one; Plain gallery for the cards
             return
@@ -4982,7 +5101,9 @@ def run_gui() -> None:
     AUTO_TW, AUTO_TH = 160, 250
     AUTO_PAGE = 40                                                   # cards on one page of the Auto view                                      # a candidate as the Auto tab shows it
     auto_ui: Dict[str, object] = {"built": False, "busy": False, "queue": [], "imgs": {}, "cards": {}, "empty": None,
-                                  "apply": None, "bulk": False}
+                                  "apply": None, "bulk": False, "tiles": {}}
+    #                                            "tiles": rowkey -> {picture: its tile}, so one picture can be
+    #                                            taken off a card without drawing the card again
 
     def auto_mod() -> str:
         res_ = state["res"]
@@ -5000,18 +5121,23 @@ def run_gui() -> None:
         return re.sub(r"[^A-Za-z0-9_.#!-]+", "_", f"{r['name']}_{(r.get('cre_list') or [''])[0]}").strip("_") or "portrait"
 
     def auto_style(pg_: object, gs_: dict, r: dict) -> str:
-        """The style the Propose tab would open this creature with: the last one used for people, or for animals."""
+        """The style the Propose tab would open this creature with: the last one used for its kind - a person,
+        an animal, or a thing."""
         styles_ = pg_.style_names(gs_) if hasattr(pg_, "style_names") else []   # type: ignore[attr-defined]
         if not styles_:
             return ""
         fallback = gs_.get("style") if gs_.get("style") in styles_ else styles_[0]
-        if is_animal(r):
-            want = str(st.get("portrait_style_animal") or "")
-            return want if want in styles_ else next((x for x in styles_ if animal_style(x)), str(fallback))
-        for want in (str(st.get("portrait_style_people") or ""), str(st.get("portrait_style") or ""), str(fallback)):
-            if want in styles_ and not animal_style(want):
-                return want
-        return next((x for x in styles_ if not animal_style(x)), str(fallback))
+        kind = style_kind(r)
+        want = str(st.get("portrait_style_" + kind) or "")
+        if want in styles_ and style_kind_of(want) == kind:
+            return want
+        if kind == "people":                                         # the one last used by hand, if it is one
+            last = str(st.get("portrait_style") or "")
+            if last in styles_ and style_kind_of(last) == "people":
+                return last
+        got = next((x for x in styles_ if style_kind_of(x) == kind), "")
+        return got or (fallback if style_kind_of(str(fallback)) == kind else
+                       next((x for x in styles_ if style_kind_of(x) == "people"), str(fallback)))
 
     def auto_desc(pg_: object, gs_: dict, r: dict) -> str:
         """What the Propose tab would start from: the description kept for it there, else its own file's."""
@@ -5259,17 +5385,19 @@ def run_gui() -> None:
         auto_status(f"Proposed for {r['name']}: {Path(bmp).name}")
         if auto_ui.get("bulk"):
             return
-        if auto_hide.get():
-            auto_fill()
-        else:
-            auto_place(r)
-            auto_counts()
+        auto_place(r)
+        auto_counts()
+
+    def auto_keepers(ent: dict) -> Set[str]:
+        """The pictures of a batch that a discard must not touch: the one proposed and the one picked but not
+        applied yet. Normcased, and never the empty string, which is no path."""
+        return {os.path.normcase(str(ent.get(k) or "")) for k in ("chosen", "sel")} - {""}
 
     def auto_discard(r: dict, only_unchosen: bool = False) -> None:
-        """Delete a creature's batch pictures (all of them, or all but the chosen one) and take it off the list."""
+        """Delete a creature's batch pictures: all of them, or only the ones neither proposed nor picked."""
         key_ = rowkey(r)
         ent = auto_store().get(key_) or {}
-        keep = {os.path.normcase(str(ent.get("chosen") or ""))} if only_unchosen else set()
+        keep = auto_keepers(ent) if only_unchosen else set()
         for p in list(ent.get("paths", [])):
             if os.path.normcase(p) in keep:
                 continue
@@ -5284,20 +5412,55 @@ def run_gui() -> None:
             auto_store().pop(key_, None)
         save_settings(st)
 
-    def auto_discard_unchosen() -> None:
-        store_ = auto_store()
-        done_ = [k for k, v in store_.items() if v.get("chosen") and
-                 len(v.get("paths", [])) > (0 if v.get("chosen") == "keep" else 1)]
-        if not done_:
-            auto_status("Nothing to discard: no creature has a chosen picture with others beside it.")
+    def auto_discard_spares(r: dict) -> None:
+        """Discard on a card: delete the takes nobody wanted and take those pictures, and only those, off the
+        card. The card stays where it is and nothing else on it is drawn again."""
+        key_ = rowkey(r)
+        ent = auto_store().get(key_) or {}
+        gone = [p for p in ent.get("paths", []) if os.path.normcase(p) not in auto_keepers(ent)]
+        if not gone:
+            auto_status(f"Nothing to discard for {r.get('name') or 'it'}: every picture is picked or proposed.")
             return
-        if not messagebox.askyesno("Portrait Scout", f"Delete the pictures not chosen for {len(done_)} creature(s)? "
-                                   "The chosen ones stay. This cannot be undone.", parent=root):
+        auto_discard(r, only_unchosen=True)
+        tiles: Dict[str, object] = (auto_ui["tiles"]).get(key_) or {}   # type: ignore[union-attr]
+        for p_ in gone:
+            w_ = tiles.pop(os.path.normcase(p_), None)
+            if w_ is not None:
+                try:
+                    w_.destroy()                                     # type: ignore[attr-defined]
+                except tk.TclError:
+                    pass
+        auto_counts()
+        auto_status(f"Deleted {len(gone):,} picture(s) for {r.get('name') or 'it'}.")
+
+    def auto_discard_unchosen() -> None:
+        """Everything not picked: the also-rans beside a pick, and the whole lot for a creature where nothing
+        was picked - three you looked at and did not want are as finished as three you chose from."""
+        store_ = auto_store()
+        spare_of = lambda v: [p for p in v.get("paths", []) if os.path.normcase(p) not in auto_keepers(v)]   # noqa: E731
+        done_ = [k for k, v in store_.items() if auto_keepers(v) and spare_of(v)]
+        none_ = [k for k, v in store_.items() if not auto_keepers(v) and v.get("paths")]
+        spare = sum(len(spare_of(store_[k])) for k in done_)
+        whole = sum(len(store_[k].get("paths", [])) for k in none_)
+        if not done_ and not none_:
+            auto_status("Nothing to discard: no creature has pictures from a batch.")
+            return
+        says = []
+        if done_:
+            says.append(f"{spare:,} picture(s) not chosen, for {len(done_):,} creature(s) with a pick")
+        if none_:
+            says.append(f"all {whole:,} picture(s) for {len(none_):,} creature(s) with nothing picked")
+        if not messagebox.askyesno("Portrait Scout", "Delete " + ", and ".join(says)
+                                   + "?\n\nThe picked ones stay. This cannot be undone.", parent=root):
             return
         byk = {rowkey(o): o for o in all_rows()}
         for k in done_:
             auto_discard(byk.get(k) or {"dialogs": k.split(","), "name": k}, only_unchosen=True)
+        for k in none_:
+            auto_discard(byk.get(k) or {"dialogs": k.split(","), "name": k})   # nothing picked: the card goes
         auto_fill()
+        auto_status(f"Deleted {spare + whole:,} picture(s)."
+                    + (f" {len(none_):,} creature(s) are back to having none." if none_ else ""))
 
     def auto_now(r: dict, ent: dict) -> Tuple[object, str]:
         """What the creature has now, before the batch: the proposal it had (a file) or the portrait the game gives
@@ -5400,11 +5563,8 @@ def run_gui() -> None:
         auto_status(f"{r['name']} keeps " + ("the earlier proposal." if was else "its own portrait."))
         if auto_ui.get("bulk"):
             return
-        if auto_hide.get():
-            auto_fill()
-        else:
-            auto_place(r)
-            auto_counts()
+        auto_place(r)
+        auto_counts()
 
     def auto_mark(r: dict, what: str) -> None:
         """Pick a picture (or Keep) for this creature. Nothing is proposed until Apply picks; clicking the pick
@@ -5447,14 +5607,11 @@ def run_gui() -> None:
         finally:
             auto_ui["bulk"] = False
         save_settings(st)
-        if auto_hide.get():                                          # picked cards leave the page: lay it out again
-            auto_fill()
-        else:                                                        # otherwise only the cards that changed
-            cards_ = auto_ui.get("cards") or {}
-            for r, _what in todo:
-                if rowkey(r) in cards_:                              # type: ignore[operator]
-                    auto_place(r)
-            auto_counts()
+        cards_ = auto_ui.get("cards") or {}                          # only the cards that changed
+        for r, _what in todo:
+            if rowkey(r) in cards_:                                  # type: ignore[operator]
+                auto_place(r)
+        auto_counts()
         auto_status(f"Applied {len(todo)} pick(s).")
 
     def auto_delete(r: dict, path: str) -> None:
@@ -5806,11 +5963,14 @@ def run_gui() -> None:
         ob = ttk.Button(bb, text="Open in Propose", command=lambda: auto_open(r))
         ob.pack(fill="x", pady=2)
         tooltip(ob, "Work on this one by hand: its description, style, touch-ups. The pictures are there too.")
-        db = ttk.Button(bb, text="Discard", command=lambda: (auto_discard(r), auto_fill()))
+        db = ttk.Button(bb, text="Discard", command=lambda: auto_discard_spares(r))
         db.pack(fill="x")
-        tooltip(db, "Delete these pictures and take it off this list. Whatever is proposed for it stays.")
+        tooltip(db, "Delete the takes nobody wanted. The creature stays on this list, and so do the picture "
+                    "proposed for it and one picked but not applied yet.")
 
         sel = str(ent.get("sel") or "")
+        tiles: Dict[str, object] = {}
+        (auto_ui["tiles"])[rowkey(r)] = tiles                        # type: ignore[index]
         same = lambda a, b: bool(a) and os.path.normcase(str(a)) == os.path.normcase(str(b))   # noqa: E731
 
         def tile(img: object, what: str, label: str, tip: str, right: object = None, name: str = "") -> None:
@@ -5830,6 +5990,7 @@ def run_gui() -> None:
             click = (lambda: None) if what == "elsewhere" else (lambda: auto_mark(r, what))   # noqa: E731
             box = tk.Frame(card, bg=bg_, padx=4, pady=4, cursor="hand2")
             box.pack(side="left", padx=2, anchor="n")
+            tiles[os.path.normcase(what)] = box
             src_ = what if what not in ("keep", "elsewhere") else \
                 auto_src(str(ent.get("bmp") or "") if what == "elsewhere" else str(ent.get("was") or ""))
             if src_ and what in ("keep", "elsewhere") and os.path.isfile(src_):
@@ -5879,7 +6040,7 @@ def run_gui() -> None:
             return
         for w in auto_ui["grid"].winfo_children():
             w.destroy()
-        auto_ui["cards"], auto_ui["empty"] = {}, None
+        auto_ui["cards"], auto_ui["empty"], auto_ui["tiles"] = {}, None, {}
         if not state["res"]:                                         # at startup: nothing analyzed, and the row
             auto_ui["empty"] = ttk.Label(auto_ui["grid"], text="Analyze a mod first.", foreground="#555")   # helpers
             auto_ui["empty"].grid(row=0, column=0, sticky="w", pady=8)   # type: ignore[union-attr]   are not built yet
@@ -5899,8 +6060,6 @@ def run_gui() -> None:
         keys = [k for k, v in store_.items() if k in byk and k in listed_ and (k in searched_ or v.get("chosen") == "keep" or
                                                               k in props or      # its spares deleted, its proposal
                                                               any(os.path.isfile(p) for p in v.get("paths", [])))]   # stays
-        if auto_hide.get():
-            keys = [k for k in keys if not (auto_picked(byk[k], store_[k]) or store_[k].get("sel"))]
         keys.sort(key=lambda k: order.get(k, 1 << 30))
         per = AUTO_PAGE                                              # a page at a time: hundreds of cards were
         pages = max(1, -(-len(keys) // per))                         # thousands of widgets, slow to lay out and
@@ -6007,11 +6166,135 @@ def run_gui() -> None:
         if not state["res"]:
             auto_status("Analyze a mod first.")
             return
-        rows_ = auto_rows()
-        if not rows_:
-            auto_status("Every creature listed already has a proposal or pictures from a batch.")
-            return
-        auto_start(rows_, ask=True)
+        auto_run_window()
+
+    def auto_run_window() -> None:
+        """What the batch will paint, and with what: the settings that used to crowd the bar, and the
+        question the batch used to ask ("make N each for M creatures?") as the button that starts it."""
+        w = tk.Toplevel(root)
+        w.title("Generate")
+        w.transient(root)
+        esc_closes(w)
+        f = ttk.Frame(w, padding=(18, 14, 18, 14))
+        f.pack(fill="both", expand=True)
+        f.columnconfigure(1, weight=1)
+        said = tk.StringVar()
+        ttk.Label(f, textvariable=said, font=("TkDefaultFont", 11, "bold")).grid(row=0, column=0, columnspan=3,
+                                                                                 sticky="w")
+        ttk.Separator(f, orient="horizontal").grid(row=1, column=0, columnspan=3, sticky="ew", pady=(8, 10))
+        pg_ = generator_module()
+        gs_ = {}
+        if pg_ is not None:
+            try:
+                gs_ = pg_.load_settings()                            # type: ignore[attr-defined]
+            except Exception:  # noqa: BLE001 - the generator may be half installed
+                gs_ = {}
+        styles_ = list(pg_.style_names(gs_)) if pg_ is not None and hasattr(pg_, "style_names") else []   # type: ignore[attr-defined]
+        row_ = 2
+        if styles_:
+            now_ = str(st.get("portrait_style_people") or st.get("portrait_style") or "")
+            sv_ = tk.StringVar(value=now_ if now_ in styles_ else
+                               next((x for x in styles_ if not animal_style(x)), styles_[0]))
+
+            def style_set(_e: object = None) -> None:
+                nm_ = sv_.get()
+                st["portrait_style"] = nm_
+                st[style_slot(nm_)] = nm_
+                save_settings(st)
+            ttk.Label(f, text="Style:").grid(row=row_, column=0, sticky="e", padx=(0, 6), pady=2)
+            sb_ = ttk.Combobox(f, textvariable=sv_, values=styles_, state="readonly", width=26)
+            sb_.grid(row=row_, column=1, sticky="w", pady=2)
+            sb_.bind("<<ComboboxSelected>>", style_set)
+            tooltip(sb_, "The look every picture is painted in. A creature Portrait Scout reads as an animal "
+                         "uses the animal style instead, which is remembered on its own.")
+            row_ += 1
+        ttk.Label(f, text="Each:").grid(row=row_, column=0, sticky="e", padx=(0, 6), pady=2)
+        sp_ = ttk.Spinbox(f, from_=1, to=8, width=4, textvariable=auto_n, command=lambda: count_())
+        sp_.grid(row=row_, column=1, sticky="w", pady=2)
+        sp_.bind("<KeyRelease>", lambda e: count_())
+        tooltip(sp_, "Pictures per creature, to pick from.")
+        row_ += 1
+        ttk.Label(f, text="Start from:").grid(row=row_, column=0, sticky="e", padx=(0, 6), pady=2)
+        sfrom = ttk.Frame(f)
+        sfrom.grid(row=row_, column=1, columnspan=2, sticky="w", pady=2)
+        box_ = ttk.Combobox(sfrom, textvariable=start_v, values=START_FROM, state="readonly", width=11)
+        box_.pack(side="left")
+        box_.bind("<<ComboboxSelected>>",
+                  lambda e: (start_folder_pick() if start_v.get() == "A folder..." and not start_folder()
+                             else None, fold_show()), add="+")
+        tooltip(box_, "Face bank: a new face from the faces folder each time. Its portrait: the creature's own. "
+                      "A folder: a picture named after the creature file, for a set of old portraits to "
+                      "repaint - one with none in there falls back to the bank. Nothing: plain.")
+        spn_ = ttk.Spinbox(sfrom, from_=0.3, to=1.0, increment=0.01, width=5, textvariable=start_k)
+        spn_.pack(side="left", padx=(6, 0))
+        tooltip(spn_, "How far a picture may move from its start face (about 0.6-0.72). Lower keeps more of it.")
+        fold_ = tk.StringVar()
+
+        def fold_show() -> None:
+            """Which folder, and how many pictures are in it - only when that is what it starts from."""
+            d_ = start_folder()
+            on_ = start_v.get() == "A folder..."
+            if on_ and d_:
+                n_ = len([q for q in Path(d_).iterdir() if q.suffix.lower() in POOL_EXT])
+                fold_.set(f"{Path(d_).name}: {n_:,} picture(s), matched by creature file")
+            else:
+                fold_.set("")
+            fb_.grid() if on_ else fb_.grid_remove()
+            count_()
+        fb_ = ttk.Button(f, text="Folder...", width=9,
+                         command=lambda: (start_folder_pick(), fold_show()))
+        fb_.grid(row=row_, column=2, sticky="w", padx=(8, 0))
+        tooltip(fb_, "Which folder the start pictures are in. Each is named after the creature file it belongs "
+                     "to, ACCALIA.bmp for ACCALIA.")
+        row_ += 1
+        ttk.Label(f, textvariable=fold_, foreground="#666").grid(row=row_, column=1, columnspan=2, sticky="w",
+                                                                 pady=(0, 2))
+        row_ += 1
+        for txt_, var_, key_, tip_ in (
+                ("Skip if has one", auto_skip_has, "auto_skip_has",
+                 "Leave out creatures that already have a portrait. Off, they get new ones too, so the whole "
+                 "mod comes out in one look."),
+                ("Overwrite proposed", auto_redo, "auto_redo",
+                 "Include creatures that already have a proposal. Picking one of the new pictures replaces it."),
+                ("Party NPCs", auto_party, "auto_party",
+                 "Include joinable NPCs. Off by default: theirs are usually picked by hand.")):
+            cb_ = ttk.Checkbutton(f, text=txt_, variable=var_,
+                                  command=lambda v=var_, k=key_: (st.__setitem__(k, bool(v.get())),
+                                                                  save_settings(st), auto_counts(), count_()))
+            cb_.grid(row=row_, column=1, sticky="w")
+            tooltip(cb_, tip_)
+            row_ += 1
+
+        def count_() -> None:
+            """How much work this is, as the settings change."""
+            try:
+                n_ = max(1, min(8, int(auto_n.get())))
+            except (tk.TclError, ValueError):
+                n_ = 2
+            m_ = len(auto_rows())
+            said.set(f"{m_:,} creature(s) to paint, {n_} each - {n_ * m_:,} picture(s)" if m_ else
+                     "Nothing to paint: every creature listed has a proposal or pictures already.")
+            go_.config(state="normal" if m_ else "disabled")
+
+        def go_now() -> None:
+            rows_ = auto_rows()
+            w.destroy()
+            if not rows_:
+                return
+            if view_var.get() != "auto":                             # started from the plain gallery: open the
+                show_expanded(True)                                  # cards, or the pictures land out of sight
+                root.update_idletasks()
+            auto_start(rows_, ask=False)
+        btns = ttk.Frame(f)
+        btns.grid(row=row_, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        go_ = tk.Button(btns, text="Generate", bg="#2e9e4f", fg="white", activebackground="#25803f",
+                        activeforeground="white", font=("TkDefaultFont", 10, "bold"), padx=12, relief="raised",
+                        disabledforeground="#e8e8e8", command=go_now)
+        go_.pack(side="left")
+        ttk.Button(btns, text="Cancel", command=w.destroy).pack(side="left", padx=(8, 0))
+        fold_show()
+        center_on(w, root)
+        w.grab_set()
 
     def auto_start(rows_: List[dict], ask: bool, count: Optional[int] = None) -> None:
         pg_ = generator_module()
@@ -6153,7 +6436,7 @@ def run_gui() -> None:
 
     def auto_finished(err: str) -> None:
         auto_ui["busy"] = False
-        auto_ui["btn"].config(text="Generate", bg="#2e9e4f", activebackground="#25803f")
+        auto_ui["btn"].config(text="Generation menu", bg="#2e9e4f", activebackground="#25803f")
         stopped = bool(auto_ui.get("stop") and auto_ui["stop"].is_set())   # type: ignore[union-attr]
         auto_status(err if err else "Stopped. Generate carries on where it left off." if stopped else
                     "Done. Click the picture you want for each creature.")
@@ -6167,12 +6450,13 @@ def run_gui() -> None:
             return
         bar = ttk.Frame(tab_auto)
         bar.pack(fill="x", pady=(2, 4))
-        btn = tk.Button(bar, text="Generate", bg="#2e9e4f", fg="white", activebackground="#25803f",
+        btn = tk.Button(bar, text="Generation menu", bg="#2e9e4f", fg="white", activebackground="#25803f",
                         activeforeground="white", font=("TkDefaultFont", 10, "bold"), padx=12, relief="raised",
                         command=auto_go)
         btn.pack(side="left")
-        tooltip(btn, "Make pictures for every creature listed (the filters above say which) that has no proposal "
-                     "yet - or every one, with Redo proposed. Stop and Generate again carries on where it left off.")
+        tooltip(btn, "What to paint and how, then Generate: pictures for every creature listed (the filters "
+                     "above say which) that has no proposal yet - or every one, with Overwrite proposed. "
+                     "Stop and start again carries on where it left off.")
         ap = tk.Button(bar, text="Apply picks", bg="#1a5fb4", fg="white", activebackground="#154a8c",
                        activeforeground="white", disabledforeground="#b7c9e2", font=("TkDefaultFont", 10, "bold"),
                        padx=10, relief="raised", state="disabled", command=lambda: auto_apply())
@@ -6180,35 +6464,12 @@ def run_gui() -> None:
         tooltip(ap, "Propose every picture picked (blue), cut to the game size. Picks are kept until then, "
                     "between sessions too.")
         auto_ui["apply"] = ap
-        ttk.Label(bar, text="Each:").pack(side="left", padx=(14, 4))
-        sp = ttk.Spinbox(bar, from_=1, to=8, width=3, textvariable=auto_n)
-        sp.pack(side="left")
-        tooltip(sp, "Pictures per creature.")
-        start_controls(bar)
-        c1 = ttk.Checkbutton(bar, text="Skip if has one", variable=auto_skip_has,
-                             command=lambda: (st.__setitem__("auto_skip_has", bool(auto_skip_has.get())),
-                                              save_settings(st), auto_counts()))
-        c1.pack(side="left", padx=(14, 0))
-        tooltip(c1, "Leave out creatures that already have a portrait. Off, they get new ones too, so the whole "
-                    "mod comes out in one look.")
-        c0 = ttk.Checkbutton(bar, text="Redo proposed", variable=auto_redo,
-                             command=lambda: (st.__setitem__("auto_redo", bool(auto_redo.get())),
-                                              save_settings(st), auto_counts()))
-        c0.pack(side="left", padx=(8, 0))
-        tooltip(c0, "Include creatures that already have a proposal. Picking one of the new pictures replaces it.")
-        c2 = ttk.Checkbutton(bar, text="Party NPCs", variable=auto_party,
-                             command=lambda: (st.__setitem__("auto_party", bool(auto_party.get())),
-                                              save_settings(st), auto_counts()))
-        c2.pack(side="left", padx=(8, 0))
-        tooltip(c2, "Include joinable NPCs. Off by default: theirs are usually picked by hand.")
-        c3 = ttk.Checkbutton(bar, text="Hide picked", variable=auto_hide,
-                             command=lambda: (st.__setitem__("auto_hide", bool(auto_hide.get())),
-                                              save_settings(st), auto_fill()))
-        c3.pack(side="left", padx=(8, 0))
-        tooltip(c3, "Show only the creatures with nothing picked.")
+        # Each, Style, Start from, Skip if has one, Redo proposed and Party NPCs live in the Generate window
+        # now: they are what a run is set to, and the bar was nine controls wide.
         du = ttk.Button(bar, text="Discard unchosen", command=auto_discard_unchosen)
         du.pack(side="left", padx=(14, 0))
-        tooltip(du, "Delete the pictures not picked, for every creature that has one picked.")
+        tooltip(du, "Delete every picture you have not picked: the ones beside a pick, and all of a creature's "
+                    "where you picked none. What is picked stays.")
         ttk.Label(bar, textvariable=auto_count_var, foreground="#555").pack(side="left", padx=(14, 0))
         hint_ = ttk.Frame(tab_auto)
         hint_.pack(fill="x")
@@ -6235,11 +6496,10 @@ def run_gui() -> None:
     auto_n = tk.IntVar(value=int(st.get("auto_count") or 2))
     auto_skip_has = tk.BooleanVar(value=bool(st.get("auto_skip_has", False)))
     auto_party = tk.BooleanVar(value=bool(st.get("auto_party", False)))
-    auto_hide = tk.BooleanVar(value=bool(st.get("auto_hide", False)))
     auto_redo = tk.BooleanVar(value=bool(st.get("auto_redo", False)))
     auto_msg = tk.StringVar(value="")
     auto_page_var = tk.StringVar(value="")
-    START_FROM = ["Nothing", "Face bank", "Its portrait"]
+    START_FROM = ["Nothing", "Face bank", "Its portrait", "A folder..."]
     start_v = tk.StringVar(value=str(st.get("start_from") or "Face bank")
                            if str(st.get("start_from") or "Face bank") in START_FROM else "Face bank")
     if st.get("start_strength") in (0.77, "0.77") and not st.get("start_v2"):
@@ -6248,6 +6508,8 @@ def run_gui() -> None:
     start_k = tk.StringVar(value=str(st.get("start_strength") or "0.68"))
 
     def start_keep(*_a: object) -> None:
+        if start_v.get() != "A folder...":
+            st["start_from_was"] = start_v.get()
         st["start_from"] = start_v.get()
         try:
             st["start_strength"] = round(max(0.3, min(1.0, float(start_k.get()))), 2)
@@ -6256,6 +6518,45 @@ def run_gui() -> None:
         save_settings(st)
     start_v.trace_add("write", start_keep)
     start_k.trace_add("write", start_keep)
+
+    def start_folder() -> str:
+        """Where "A folder..." takes its pictures from: one named after each creature file."""
+        d = str(st.get("start_folder") or "")
+        return d if d and os.path.isdir(d) else ""
+
+    def start_folder_pick(sv: Optional[tk.StringVar] = None) -> None:
+        """Ask which folder, when "A folder..." is chosen. Cancelled, the mode goes back to what it was."""
+        was = str(st.get("start_from_was") or "Face bank")
+        d = filedialog.askdirectory(parent=root, title="Pictures to start from, named after the creature",
+                                    initialdir=start_folder() or str(Path(__file__).resolve().parent))
+        if not d:
+            for v_ in (sv, start_v):
+                if v_ is not None:
+                    v_.set(was if was in START_FROM else "Face bank")
+            return
+        st["start_folder"] = os.path.normpath(d)
+        save_settings(st)
+        n_ = len([q for q in Path(d).iterdir() if q.suffix.lower() in POOL_EXT]) if os.path.isdir(d) else 0
+        status.set(f"Start from: {n_:,} picture(s) in {Path(d).name}, matched by creature file.")
+
+    def start_folder_face(r: Optional[dict]) -> Tuple[Optional[bytes], str]:
+        """The picture in that folder for this creature: <CRE>.bmp, or its portrait's name."""
+        d = start_folder()
+        if not d or not r:
+            return None, ""
+        want = [str(x).upper() for x in (r.get("cre_list") or [])]
+        for f_ in ("large_name", "small_name", "copy_port"):         # failing that, what the portrait is called
+            if r.get(f_):
+                want.append(str(r[f_]).upper())
+        for nm in want:
+            for e_ in POOL_EXT:
+                q = Path(d) / (nm + e_)
+                if q.is_file():
+                    try:
+                        return q.read_bytes(), str(q)
+                    except OSError:
+                        return None, ""
+        return None, ""
 
     def start_strength(pg_: object, gs_: dict, desc: str = "", race: str = "") -> float:
         mon_ = pg_.bank_monster(gs_, desc, race) if desc and hasattr(pg_, "bank_monster") else None   # type: ignore[attr-defined]
@@ -6328,6 +6629,11 @@ def run_gui() -> None:
             data = init_bytes(src) if src else None
             if data:
                 return data, src
+        if mode == "A folder...":
+            data, src = start_folder_face(r)
+            if data:
+                return data, src
+            # nothing in there for this creature: a bank face, so one run covers the whole list
         text = desc + (", nine years old" if "nine years old" in prompt.lower() else "")
         sx_ = str((r or {}).get("sex") or "").lower()                # a child's words say no gender: its file
         if sx_ in ("male", "female") and not re.search(r"\b(male|female|man|woman|boy|girl)\b", text.lower()):
@@ -6364,9 +6670,13 @@ def run_gui() -> None:
         Propose window passes its own two, which follow the shared ones until a picture is restyled)."""
         lab = ttk.Label(bar, text="Start from:")
         box = ttk.Combobox(bar, textvariable=sv or start_v, values=START_FROM, state="readonly", width=11)
+        box.bind("<<ComboboxSelected>>",
+                 lambda e, v=sv: start_folder_pick(v) if (v or start_v).get() == "A folder..." else None, add="+")
         spn = ttk.Spinbox(bar, from_=0.3, to=1.0, increment=0.01, width=5, textvariable=sk or start_k)
         tooltip(box, "Face bank: each picture starts from a new face from the faces folder, so faces differ. "
-                     "Its portrait: from the creature's own portrait. Nothing: plain.")
+                     "Its portrait: from the creature's own portrait. A folder: from a picture named after "
+                     "the creature file (ACCALIA.bmp), for a set of old portraits to repaint - a creature "
+                     "with none in there falls back to the face bank. Nothing: plain.")
         tooltip(spn, "Strength: how far a picture may move from its start face (about 0.6-0.72). Lower keeps more of it.")
         order = (lab, box, spn) if side == "left" else (spn, box, lab)
         for i_, w_ in enumerate(order):
@@ -7269,11 +7579,8 @@ def run_gui() -> None:
             ex_ = tk.BooleanVar(value=st.get("gallery_mode", "plain") == "auto")
 
             def set_expanded() -> None:
-                st["gallery_mode"] = "auto" if ex_.get() else "plain"
-                save_settings(st)
                 try:
-                    auto_mode_var.set(ex_.get())                     # the tick box at the top follows
-                    show_view()
+                    show_expanded(bool(ex_.get()))                   # the view picker at the top follows
                 except Exception:  # noqa: BLE001
                     pass
             exc_ = tk.Checkbutton(dbox, text="Expanded gallery", variable=ex_, command=set_expanded, bg=BG,
@@ -7513,7 +7820,7 @@ def run_gui() -> None:
                           + f"{sum(r['lines'] for r in res_['rows']):,} line(s)"                     # type: ignore[index]
                           + ((" - from the mod's files" + (", EET" if res_.get("eet") else "")          # type: ignore[union-attr]
                               + (f", {unk} dialog(s) without a speaker" if unk else "")) if res_.get("source") else ""))   # type: ignore[union-attr]
-        if view_var.get() == "gallery":
+        if gallery_now():
             build_gallery(rows)
         show_lost()                                                  # the same creatures the boxes above list
 
@@ -7549,16 +7856,18 @@ def run_gui() -> None:
     def party_changed(*_a: object) -> None:
         st["party_npcs"] = bool(party_var.get())
         save_settings(st)
+        filters_said()
         state["page"] = 0
         refresh()
-    party_cb.config(command=party_changed)
+    fmenu.entryconfig("Party NPCs", command=party_changed)
 
     def skip_changed(*_a: object) -> None:
+        filters_said()
         state["page"] = 0
         refresh()
-        if view_var.get() == "gallery":
+        if gallery_now():
             build_gallery(sorted_rows())
-    skip_cb.config(command=skip_changed)
+    fmenu.entryconfig("Ignored", command=skip_changed)
 
     def all_rows() -> List[dict]:
         """Every creature as it is listed now: one row per NPC, or one per creature when decloned."""
@@ -7733,7 +8042,7 @@ def run_gui() -> None:
         def took(_old: str, new_: str, _drop: str = "") -> None:
             props[rowkey(r)] = os.path.normpath(new_)
             persist_props()
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             status.set(f"{Path(new_).name} is now the portrait proposed for {r['name']}.")
@@ -7836,7 +8145,7 @@ def run_gui() -> None:
         for k, v in can.items():
             props[k] = v
         persist_props()
-        if view_var.get() == "gallery":
+        if gallery_now():
             rebuild_keep_scroll()
         refresh_table_only()
         status.set(f"{len(can)} proposal(s) now point at another crop of the same picture"
@@ -7873,7 +8182,7 @@ def run_gui() -> None:
             st.setdefault("kept_faces", {})[res["mod"]] = dict(kept)         # type: ignore[index]
             save_settings(st)
         refresh_table_only()
-        if view_var.get() == "gallery":
+        if gallery_now():
             rebuild_keep_scroll()
         status.set(f"{r['name']} keeps {r.get('copy_port')}, and the mod writes it in." if on else
                    f"{r['name']} wants a face of its own; {r.get('copy_port')} is not written in.")
@@ -7888,7 +8197,7 @@ def run_gui() -> None:
             save_settings(st)
         state["page"] = 0
         refresh()
-        if view_var.get() == "gallery":
+        if gallery_now():
             build_gallery(sorted_rows())
         status.set(f"{r['name']} is ignored." + ("" if show_skip_var.get() else " Tick Ignored to see it again.")
                    if on else f"{r['name']} is listed again.")
@@ -7960,7 +8269,7 @@ def run_gui() -> None:
             if not inf:
                 messagebox.showwarning("Portrait Scout", f"{Path(p).name} could not be read as an image. It is "
                                        "proposed anyway, but it may not work as a portrait.", parent=par)
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             if callable(after):
@@ -8060,7 +8369,7 @@ def run_gui() -> None:
             took += 1
             lent += 1 if borrowed else 0
         persist_props()
-        if view_var.get() == "gallery":
+        if gallery_now():
             rebuild_keep_scroll()
         refresh_table_only()
         fill_export()
@@ -8229,7 +8538,7 @@ def run_gui() -> None:
             persist_props()
             save_settings(st)
             w.destroy()
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             fill_export()
@@ -8271,7 +8580,7 @@ def run_gui() -> None:
 
     def generate_dialog(r: Optional[dict] = None, after: object = None, parent: object = None) -> None:
         """The Propose tab, with the problem shown in it if anything goes wrong while building it."""
-        if view_var.get() in ("gallery", "table"):                   # where "Back" should return to
+        if view_var.get() in ("gallery", "auto", "table"):           # where "Back" should return to
             state["gen_from"] = view_var.get()
         try:
             build_generate(r, after, parent)
@@ -8508,6 +8817,10 @@ def run_gui() -> None:
                 desc_var.set(", ".join(c for c in parts if c))
                 gstat.set(f"Face {nxt + 1} for {r['name']}: new face words. Press again for another; Reset "
                           "starts over.")
+            nf_ = ttk.Button(dbtn, text="Another face", width=13, command=new_face)
+            nf_.pack(side="left", padx=(4, 0))
+            tooltip(nf_, "Draw this creature another face: its face, nose, hair and the rest are swapped where "
+                         "they stand. Anything typed by hand stays. Reset starts over.")
         prow0 = ttk.Frame(pickrow)                                   # what the description is built from
         prow0.pack(side="left")
         reset_btn.pack(side="left", padx=(6, 0))
@@ -8599,9 +8912,6 @@ def run_gui() -> None:
                 #   (a beggar's bald head and bare chest) stays when only the scars or the age are changed
                 if race.lower() != str(r.get("race") or "").lower():  # a race picked by hand beats what the
                     row_["colors"] = {k_: v_ for k_, v_ in (r.get("colors") or {}).items() if k_ != "kind"}   # colors hint
-            st["last_age"], st["last_look"], st["last_mood"] = age_v.get(), look_v.get(), mood_v.get()
-            st["last_scars"], st["last_grime"] = scar_v.get(), grime_v.get()
-            save_settings(st)
             desc_var.set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
 
         def pick_reset() -> None:
@@ -8710,15 +9020,14 @@ def run_gui() -> None:
         fallback_ = gs.get("style") if gs.get("style") in styles else (styles[0] if styles else "")
         last_ = str(st.get("portrait_style") or "")
         if r is not None and styles:
-            want_animal = is_animal(r)
-            if want_animal and not animal_style(last_):
-                last_ = next((x for x in (str(st.get("portrait_style_animal") or ""),) if x in styles), "") or \
-                    next((x for x in styles if animal_style(x)), last_)
-            elif not want_animal and animal_style(last_):
-                pp_ = str(st.get("portrait_style_people") or "")
-                last_ = pp_ if pp_ in styles and not animal_style(pp_) else (
-                    fallback_ if not animal_style(fallback_) else
-                    ("Klein painterly" if "Klein painterly" in styles else fallback_))
+            kind_ = style_kind(r)                                    # a person, an animal or a thing
+            if style_kind_of(last_) != kind_:                        # the last one was for another kind
+                want_ = str(st.get("portrait_style_" + kind_) or "")
+                last_ = (want_ if want_ in styles and style_kind_of(want_) == kind_ else
+                         next((x for x in styles if style_kind_of(x) == kind_),
+                              fallback_ if style_kind_of(fallback_) == kind_ else
+                              ("Klein painterly" if kind_ == "people" and "Klein painterly" in styles
+                               else last_)))
         style_var = tk.StringVar(value=last_ if last_ in styles else fallback_)
         style_box = ttk.Combobox(brow, textvariable=style_var, values=styles, state="readonly", width=22)
         style_box.pack(side="right", padx=(4, 0))
@@ -8928,10 +9237,9 @@ def run_gui() -> None:
             gstat.set(text)
             try:                                                     # the engine line follows what is happening
                 if text.startswith(("Starting the image engine", "First start")):
-                    eng_var.set("starting...")
+                    eng_show("starting...")
                 elif text.startswith("Candidate"):
-                    eng_var.set("running")
-                    web_btn.config(state="normal")
+                    eng_show("running", True)
             except (NameError, tk.TclError):
                 pass
             if not gbar_.winfo_ismapped():
@@ -9147,7 +9455,7 @@ def run_gui() -> None:
             persist_props()
             if not share_btn.winfo_ismapped():
                 share_btn.pack(side="left", padx=(8, 0), before=crow)
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             if callable(after):
@@ -9165,7 +9473,7 @@ def run_gui() -> None:
             persist_props()
             if not share_btn.winfo_ismapped():
                 share_btn.pack(side="left", padx=(8, 0), before=crow)
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
             if callable(after):
@@ -9451,14 +9759,24 @@ def run_gui() -> None:
                 sube_ = tk.Menu(menu, tearoff=0)
                 for x_ in exs_:
                     sube_.add_command(label=x_, command=lambda x=x_: edit_from(path, expression=x))
+                mine_ = [x for x in (st.get("expression_custom") or []) if isinstance(x, str) and x.strip()]
+                if mine_:
+                    sube_.add_separator()                            # the ones typed before, to use again
+                    for x_ in mine_[:6]:
+                        sube_.add_command(label=x_, command=lambda x=x_: edit_from(path, expression=x))
                 sube_.add_separator()
 
                 def other_() -> None:
                     w_ = simpledialog.askstring("Portrait Scout", "Which expression?\n(for example: a nervous grin, "
                                                 "a haunted stare, mild disgust)", parent=dlg)
-                    if w_ and w_.strip():
-                        edit_from(path, expression=w_.strip())
-                sube_.add_command(label="Other...", command=other_)
+                    w_ = (w_ or "").strip()
+                    if not w_:
+                        return
+                    keep_ = [w_] + [x for x in mine_ if x.casefold() != w_.casefold()]
+                    st["expression_custom"] = keep_[:6]              # the last six, newest first
+                    save_settings(st)
+                    edit_from(path, expression=w_)
+                sube_.add_command(label="Custom...", command=other_)
                 menu.add_cascade(label="Change expression", menu=sube_)
                 menu.add_command(label="Change it...", command=lambda: edit_ask(path))
                 menu.add_separator()
@@ -9746,7 +10064,7 @@ def run_gui() -> None:
                 persist_props()
                 for w_ in result_box.winfo_children():
                     w_.destroy()
-                if view_var.get() == "gallery":
+                if gallery_now():
                     rebuild_keep_scroll()
                 refresh_table_only()
                 if callable(after):
@@ -9809,7 +10127,7 @@ def run_gui() -> None:
             if generic:
                 notes[key].update(race=race_v.get(), sex=sex_v.get(), **{"class": class_v.get()})
             st["portrait_style"] = style_var.get()
-            st["portrait_style_animal" if animal_style(style_var.get()) else "portrait_style_people"] = style_var.get()
+            st[style_slot(style_var.get())] = style_var.get()
             save_settings(st)
             pr, ng = prompt_now()
             vary_on = seed_ is None                                  # a seed asks for one face: no new face words
@@ -9909,21 +10227,9 @@ def run_gui() -> None:
 
         # the image engine: start / stop by hand, and whether it outlives Portrait Scout
         eurl = str((gs.get("engine") or {}).get("url", ""))
-        elab = ttk.Label(erow2, text="Image engine:")
-        elab.pack(side="left")
-        tooltip(elab, f"Portrait Scout talks to a generator at {eurl} (Automatic1111 / Forge API). Nothing is bundled: "
-                      "it starts your own copy in the 'engine' folder, or you can point generator/settings.json at a "
-                      "generator you already run.")
-        eng_var = tk.StringVar(value="checking...")
-        ttk.Label(erow2, textvariable=eng_var, width=12, foreground="#666").pack(side="left", padx=(4, 6))
-        start_btn = ttk.Button(erow2, text="Start")
-        start_btn.pack(side="left")
-        stop_btn = ttk.Button(erow2, text="Stop")
-        stop_btn.pack(side="left", padx=6)
-        web_btn = ttk.Button(erow2, text="Web UI", width=7, command=lambda: webbrowser.open(eurl))
-        web_btn.pack(side="left", padx=(0, 6))
-        tooltip(web_btn, f"Open the generator's own page ({eurl}) in your browser, to watch it work or to use "
-                         "it by hand. It has to be running.")
+        eng_var = tk.StringVar(value="checking...")                  # shown on the Engine button itself:
+        #                                                              a label, Start, Stop and Web UI were four
+        #                                                              controls saying what one can say
         keep_var = tk.BooleanVar(value=bool(st.get("engine_keep")))
 
         for _v in (zoom_var, w_var, h_var):
@@ -9960,34 +10266,57 @@ def run_gui() -> None:
             else:
                 messagebox.showinfo("Portrait Scout", "There is no engine.log yet. It is written while the generator "
                                     "runs without a window of its own.", parent=dlg)
-        emenu = tk.Menu(erow2, tearoff=0)                             # the settings that are set once and left alone
+        emenu = tk.Menu(erow2, tearoff=0)                             # what the engine does, then the settings
+        emenu.add_command(label="Start", command=lambda: engine_job(False))   # that are set once and left alone
+        emenu.add_command(label="Stop", command=lambda: engine_job(True))
+        emenu.add_separator()
         emenu.add_checkbutton(label="Keep open after Portrait Scout closes", variable=keep_var, command=keep_changed)
         emenu.add_checkbutton(label="Give the generator its own window", variable=show_var, command=show_changed)
         emenu.add_separator()
         emenu.add_command(label="Show the log...", command=open_log)
         emenu.add_command(label="Open the generator's own page...", command=lambda: webbrowser.open(eurl))
+        #                                                              (what the Web UI button was)
         emenu.add_command(label="Setup...", command=setup_window)
         emenu.add_command(label="Edit settings.json...",
                           command=lambda: open_path(str(here_ / "generator" / "settings.json")))
-        ebtn = ttk.Menubutton(erow2, text="Engine \u25be", menu=emenu, width=9)
-        ebtn.pack(side="left", padx=(6, 0))
-        tooltip(ebtn, "Keep open: leave the generator running when Portrait Scout closes, so the model need not load again. It "
-                "holds graphics memory until you press Stop.\n\nOwn window: watch what it is doing, from its next start. "
-                "Off, the same text goes to generator/engine.log.")
+        ebtn = ttk.Menubutton(erow2, text="Engine: checking... \u25be", menu=emenu, width=22)
+        ebtn.pack(side="left")
+        tooltip(ebtn, f"Start and stop the generator at {eurl} (Automatic1111 / Forge API), and open its own page. "
+                "Nothing is bundled: it starts your copy in the 'engine' folder, or settings.json can point at one "
+                "you already run.\n\nKeep open: leave it running when Portrait Scout closes, so the model need not "
+                "load again; it holds graphics memory until Stop. Own window: watch what it is doing, from its next "
+                "start - off, the same text goes to generator/engine.log.")
+
+        def eng_show(txt: str, can_open: Optional[bool] = None) -> None:
+            """Say how the engine is, on the button itself."""
+            eng_var.set(txt)
+            try:
+                ebtn.config(text=f"Engine: {txt} \u25be")
+                if can_open is not None:
+                    emenu.entryconfig("Open the generator's own page...",
+                                      state="normal" if can_open else "disabled")
+            except tk.TclError:
+                pass
+
+        def eng_busy(on: bool) -> None:
+            """While it is starting or stopping, neither can be asked for again."""
+            try:
+                emenu.entryconfig("Start", state="disabled" if on else "normal")
+                emenu.entryconfig("Stop", state="disabled" if on else "normal")
+            except tk.TclError:
+                pass
 
         def engine_state() -> None:
             eng = get_engine()
 
             def show(ok: bool) -> None:
                 if dlg.winfo_exists():
-                    eng_var.set("running" if ok else "not running")
-                    web_btn.config(state="normal" if ok else "disabled")
+                    eng_show("running" if ok else "not running", ok)
             threading.Thread(target=lambda: root.after(0, show, eng.alive()), daemon=True).start()   # type: ignore[attr-defined]
 
         def engine_job(stop: bool) -> None:
             eng = get_engine()
-            start_btn.config(state="disabled")
-            stop_btn.config(state="disabled")
+            eng_busy(True)
             show_progress(None, "Stopping the image engine..." if stop else "Starting the image engine...")
 
             def fin(err: str) -> None:
@@ -9998,8 +10327,7 @@ def run_gui() -> None:
                     gbar_.stop()
                     busy["spin"] = False
                 gbar_.pack_forget()
-                start_btn.config(state="normal")
-                stop_btn.config(state="normal")
+                eng_busy(False)
                 gstat.set(err or ("The image engine is stopped." if stop else "The image engine is ready."))
                 engine_state()
 
@@ -10014,7 +10342,6 @@ def run_gui() -> None:
         pbody = ttk.Frame(frm)
         pbody.grid(row=7, column=0, columnspan=3, sticky="ew")
         frm.rowconfigure(7, weight=1)
-        ptxt = tk.StringVar()
         pmsg = tk.StringVar(value="{character} is replaced by the description above plus your extra details; "
                                   "{subject} by the short form.")
         ttk.Label(pbody, textvariable=pmsg, foreground="#888", wraplength=700, justify="left").grid(row=0, column=0,
@@ -10072,7 +10399,7 @@ def run_gui() -> None:
                 style_box.config(values=names)
                 style_var.set(name)
                 st["portrait_style"] = name
-                st["portrait_style_animal" if animal_style(name) else "portrait_style_people"] = name
+                st[style_slot(name)] = name
                 save_settings(st)
             gstat.set(f"Saved the prompt and head zoom of \"{name}\" in generator/settings.json.")
             load_prompt()
@@ -10179,7 +10506,17 @@ def run_gui() -> None:
         take_ = str(state.pop("propose_take", "") or "")            # opened from the Pool with a picture
         if take_ and os.path.isfile(take_) and not generic:
             dlg.after_idle(lambda: take_image(take_, came_from=take_))
-        style_box.bind("<<ComboboxSelected>>", load_prompt)
+        def style_picked(e: object = None) -> None:
+            """Remember the style as soon as it is picked, not only when Generate is pressed: the Expanded
+            view's batch paints with the last style used for people (or for animals), and setting it here
+            and walking away used to leave the batch on the one before."""
+            nm_ = style_var.get()
+            if nm_:
+                st["portrait_style"] = nm_
+                st[style_slot(nm_)] = nm_
+                save_settings(st)
+            load_prompt(e)
+        style_box.bind("<<ComboboxSelected>>", style_picked)
         load_prompt()
         show_prompt()
 
@@ -10312,8 +10649,6 @@ def run_gui() -> None:
         tooltip(da_btn, "Delete every picture generated or brought in for this creature, from the disk. This "
                         "cannot be undone, so it asks first.")
         show_settings()
-        start_btn.config(command=lambda: engine_job(False))
-        stop_btn.config(command=lambda: engine_job(True))
         engine_state()
 
         def current_shot() -> None:
@@ -10410,7 +10745,7 @@ def run_gui() -> None:
                 props[rowkey(o)] = path
             if picked:
                 persist_props()
-                if view_var.get() == "gallery":
+                if gallery_now():
                     rebuild_keep_scroll()
                 refresh_table_only()
                 if callable(after):
@@ -10561,7 +10896,7 @@ def run_gui() -> None:
                 props[rowkey(r)] = os.path.normpath(bmp)
                 persist_props()
                 state.setdefault("thumbs", {}).pop(bmp, None)        # type: ignore[union-attr]
-                if view_var.get() == "gallery":
+                if gallery_now():
                     rebuild_keep_scroll()
                 refresh_table_only()
             save_settings(st)
@@ -10587,7 +10922,7 @@ def run_gui() -> None:
     def clear_prop(r: dict) -> None:
         if props.pop(rowkey(r), None) is not None:
             persist_props()
-            if view_var.get() == "gallery":
+            if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
 
@@ -11074,7 +11409,7 @@ def run_gui() -> None:
     clear_btn.config(command=clear_all)
 
     def build_gallery(rows: List[dict]) -> None:
-        if st.get("gallery_mode", "plain") == "auto" and view_var.get() == "gallery":
+        if st.get("gallery_mode", "plain") == "auto" and gallery_now():
             auto_fill_soon()                                         # the Auto view is what shows: it is the one to
             return                                                   # draw (Plain gallery draws the cards when chosen)
         keep_vars.clear()                                            # the cards are about to be thrown away
@@ -11997,6 +12332,10 @@ def run_gui() -> None:
         k_moved = remap_keys(sorted(kept), every)
         for old_, new_ in k_moved.items():
             kept[new_] = kept.pop(old_)
+        runs_ = ((st.get("auto_runs") or {}).get(res["mod"]) or {})   # type: ignore[index,union-attr]
+        a_moved = remap_keys(sorted(runs_), every)                   # the Expanded cards too: their pictures,
+        for old_, new_ in a_moved.items():                           # what was picked, and the crop set by hand
+            runs_[new_] = runs_.pop(old_)
         now_split = [k for k in ((st.get("declone") or {}).get(str(res["mod"])) or []) if k]   # type: ignore[index]
         woke = []                                                    # a picture chosen for one creature of a bunch is
         for b in bunches:                                            # only on show while the bunch is listed one by one
@@ -12006,7 +12345,7 @@ def run_gui() -> None:
         woke_set = set(woke)
         if woke:
             st.setdefault("declone", {})[res["mod"]] = now_split + woke   # type: ignore[index]
-        if moved or s_moved or k_moved or d_moved or woke:
+        if moved or s_moved or k_moved or d_moved or a_moved or woke:
             st.setdefault("proposals", {})[res["mod"]] = dict(props)     # type: ignore[index]
             st.setdefault("ignored", {})[res["mod"]] = sorted(skip)      # type: ignore[index]
             st.setdefault("kept_faces", {})[res["mod"]] = dict(kept)     # type: ignore[index]
