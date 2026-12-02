@@ -4539,7 +4539,10 @@ def run_gui() -> None:
     POOL_PER = 200                                                   # pictures to a page, as the gallery
     pool_sort = tk.StringVar(value=str(st.get("pool_sort") or "Newest") if str(st.get("pool_sort") or "") in POOL_SORTS
                              else "Newest")
-    pool_hidewait = tk.BooleanVar(value=bool(st.get("pool_hidewait", True)))
+    pool_hidewait = tk.BooleanVar(value=bool(st.get("pool_hidewait", False)))   # off: ten faces made on one
+    #                                                              creature are spare for the rest of its bunch
+    #                                                              the moment they exist, which is the whole
+    #                                                              point of making ten
 
     def pool_waiting() -> Set[str]:
         """Pictures still on an Auto card that has no pick applied yet: not spare until it does."""
