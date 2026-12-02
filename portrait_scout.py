@@ -4567,6 +4567,22 @@ def run_gui() -> None:
         got = st.get("pool_from")
         return proposed_pictures(st.get("proposals") or {}, got if isinstance(got, dict) else None)
 
+    def worn_elsewhere(mine: str = "") -> Set[str]:
+        """Every picture some creature's proposal rests on, in every mod analyzed, leaving out one creature's
+        own. A picture can be worn by many: a decloned bunch all point at the one picture proposed for the
+        bunch, and one taken from the pool was made for somebody else. Deleting it for the creature whose name
+        happens to be in its file name is what left eight rows reading (missing)."""
+        hold: Dict[str, Set[str]] = state.setdefault("worn_cache", {})   # type: ignore[assignment]
+        if mine not in hold:
+            pr_ = {m_: {k_: v_ for k_, v_ in (d_ or {}).items() if k_ != mine}
+                   for m_, d_ in (st.get("proposals") or {}).items()}
+            if state["res"]:
+                pr_[str(state["res"]["mod"])] = {k_: v_ for k_, v_ in props.items() if k_ != mine}
+            got_ = st.get("pool_from")
+            out_ = proposed_pictures(pr_, got_ if isinstance(got_, dict) else None)
+            hold[mine] = out_ | {os.path.normcase(os.path.normpath(x_)) for x_ in out_}
+        return hold[mine]
+
     def pool_who() -> Dict[str, Tuple[str, str]]:
         """Creature file -> (race, sex), from the analysis on screen. A picture made for a creature shows
         that creature, so this is what is in it."""
@@ -4993,10 +5009,13 @@ def run_gui() -> None:
                                    + (f"\n...and {len(gone) - 10:,} more" if len(gone) > 10 else "")
                                    + "\n\nThis cannot be undone.", parent=root):
             return
-        went = bad = 0
+        went = bad = kept_ = 0
         for q in gone:
             for f in {str(q)} | {str(x) for x in q.parent.glob(plain_of(str(q)).stem + "_*")
                                  if x.is_file() and x.suffix.lower() in POOL_EXT}:
+                if os.path.normcase(os.path.normpath(f)) in worn_elsewhere():
+                    kept_ += 1                                       # a cut of it is somebody's portrait
+                    continue
                 try:
                     os.remove(f)
                     went += 1
@@ -5014,7 +5033,9 @@ def run_gui() -> None:
         pool_sel.difference_update(str(q) for q in gone)
         save_settings(st)
         pool_again()
-        status.set(f"Deleted {went:,} file(s)." + (f" {bad:,} could not be deleted." if bad else ""))
+        status.set(f"Deleted {went:,} file(s)."
+                   + (f" {kept_:,} kept: another creature wears them." if kept_ else "")
+                   + (f" {bad:,} could not be deleted." if bad else ""))
 
     def pool_groups(every: List[dict]) -> "Dict[str, List[dict]]":
         """Creatures gathered into the groups worth filling in one go: everything, the ones with no face yet,
@@ -5506,16 +5527,17 @@ def run_gui() -> None:
         auto_place(r)
         auto_counts()
 
-    def auto_keepers(ent: dict) -> Set[str]:
-        """The pictures of a batch that a discard must not touch: the one proposed and the one picked but not
-        applied yet. Normcased, and never the empty string, which is no path."""
-        return {os.path.normcase(str(ent.get(k) or "")) for k in ("chosen", "sel")} - {""}
+    def auto_keepers(ent: dict, key_: str = "") -> Set[str]:
+        """The pictures of a batch that a discard must not touch: the one proposed, the one picked but not
+        applied yet, and any another creature is wearing. Normcased, and never the empty string, which is
+        no path."""
+        return ({os.path.normcase(str(ent.get(k) or "")) for k in ("chosen", "sel")} | worn_elsewhere(key_)) - {""}
 
     def auto_discard(r: dict, only_unchosen: bool = False) -> None:
         """Delete a creature's batch pictures: all of them, or only the ones neither proposed nor picked."""
         key_ = rowkey(r)
         ent = auto_store().get(key_) or {}
-        keep = auto_keepers(ent) if only_unchosen else set()
+        keep = auto_keepers(ent, key_) if only_unchosen else worn_elsewhere(key_)
         for p in list(ent.get("paths", [])):
             if os.path.normcase(p) in keep:
                 continue
@@ -5535,7 +5557,7 @@ def run_gui() -> None:
         card. The card stays where it is and nothing else on it is drawn again."""
         key_ = rowkey(r)
         ent = auto_store().get(key_) or {}
-        gone = [p for p in ent.get("paths", []) if os.path.normcase(p) not in auto_keepers(ent)]
+        gone = [p for p in ent.get("paths", []) if os.path.normcase(p) not in auto_keepers(ent, key_)]
         if not gone:
             auto_status(f"Nothing to discard for {r.get('name') or 'it'}: every picture is picked or proposed.")
             return
@@ -5555,11 +5577,12 @@ def run_gui() -> None:
         """Everything not picked: the also-rans beside a pick, and the whole lot for a creature where nothing
         was picked - three you looked at and did not want are as finished as three you chose from."""
         store_ = auto_store()
-        spare_of = lambda v: [p for p in v.get("paths", []) if os.path.normcase(p) not in auto_keepers(v)]   # noqa: E731
-        done_ = [k for k, v in store_.items() if auto_keepers(v) and spare_of(v)]
-        none_ = [k for k, v in store_.items() if not auto_keepers(v) and v.get("paths")]
-        spare = sum(len(spare_of(store_[k])) for k in done_)
-        whole = sum(len(store_[k].get("paths", [])) for k in none_)
+        spare_of = lambda k, v: [p for p in v.get("paths", [])                                    # noqa: E731
+                                 if os.path.normcase(p) not in auto_keepers(v, k)]
+        done_ = [k for k, v in store_.items() if auto_keepers(v, k) and spare_of(k, v)]
+        none_ = [k for k, v in store_.items() if not auto_keepers(v, k) and v.get("paths")]
+        spare = sum(len(spare_of(k, store_[k])) for k in done_)
+        whole = sum(len(spare_of(k, store_[k])) for k in none_)      # what is worn elsewhere is not ours
         if not done_ and not none_:
             auto_status("Nothing to discard: no creature has pictures from a batch.")
             return
@@ -5738,6 +5761,11 @@ def run_gui() -> None:
                                    "This cannot be undone.", parent=root):
             return
         ent = auto_store().get(rowkey(r)) or {}
+        if os.path.normcase(path) in worn_elsewhere(rowkey(r)):
+            messagebox.showinfo("Portrait Scout", f"{Path(path).name} is the portrait proposed for another "
+                                "creature as well, so it was not deleted.\n\nTake that proposal away first, "
+                                "or use Unselect on the creature wearing it.", parent=root)
+            return
         try:
             os.remove(path)
         except OSError as e:
@@ -5832,10 +5860,13 @@ def run_gui() -> None:
                                        f"Delete the {len(qs):,} ticked pictures from the disk?") +
                     "\n\nThis cannot be undone.", parent=w):
                 return
-            went = bad = 0
+            went = bad = kept_ = 0
             for q in qs:
                 for f in {str(q)} | {str(x) for x in q.parent.glob(plain_of(str(q)).stem + "_*")
                                      if x.is_file() and x.suffix.lower() in POOL_EXT}:
+                    if os.path.normcase(os.path.normpath(f)) in worn_elsewhere():
+                        kept_ += 1                                   # a cut of it is somebody's portrait
+                        continue
                     try:
                         os.remove(f)
                         went += 1
@@ -5848,7 +5879,9 @@ def run_gui() -> None:
                 ticked.pop(str(q), None)
             state["pool_files"] = None                           # the Pool tab reads the folder again
             fill()
-            said.set(f"Deleted {went:,} file(s)." + (f" {bad:,} could not be deleted." if bad else ""))
+            said.set(f"Deleted {went:,} file(s)."
+                     + (f" {kept_:,} kept: another creature wears them." if kept_ else "")
+                     + (f" {bad:,} could not be deleted." if bad else ""))
 
         PICK_PAGE = 300                                              # a page at a time: 2,500 thumbnails at
         page_ = {"n": 0}                                             # once take an age
@@ -5901,6 +5934,9 @@ def run_gui() -> None:
             w.destroy()
             on_take(q)
             if drop_v.get():
+                if os.path.normcase(os.path.normpath(str(q))) in worn_elsewhere():
+                    say(f"{q.name} was used. It was kept: another creature wears it.")
+                    return
                 try:
                     os.remove(q)
                     say(f"{q.name} was used and deleted from the pool.")
@@ -6354,13 +6390,17 @@ def run_gui() -> None:
     def auto_reroll(r: dict) -> None:
         ent = auto_store().get(rowkey(r)) or {}
         chosen_ = str(ent.get("chosen") or "")
-        for p in [p for p in ent.get("paths", []) if os.path.normcase(p) != os.path.normcase(chosen_)]:
+        safe_ = worn_elsewhere(rowkey(r))                            # a picture another creature wears stays
+        held_ = [p for p in ent.get("paths", []) if os.path.normcase(p) in safe_
+                 and os.path.normcase(p) != os.path.normcase(chosen_)]
+        for p in [p for p in ent.get("paths", []) if os.path.normcase(p) != os.path.normcase(chosen_)
+                  and os.path.normcase(p) not in safe_]:
             try:
                 os.remove(p)
             except OSError:
                 pass
             (auto_ui["imgs"]).pop(p, None)                           # type: ignore[union-attr]
-        ent["paths"] = [chosen_] if chosen_ and os.path.isfile(chosen_) else []
+        ent["paths"] = [p for p in ([chosen_] + list(held_)) if p and os.path.isfile(p)]
         if ent.get("sel") and ent["sel"] != "keep" and not os.path.isfile(str(ent["sel"])):
             ent.pop("sel", None)
         save_settings(st)
@@ -8416,6 +8456,7 @@ def run_gui() -> None:
             fill_export()
 
     def persist_props() -> None:
+        state["worn_cache"] = {}                                     # who wears what has just changed
         res = state["res"]
         if res:
             st.setdefault("proposals", {})[res["mod"]] = dict(props)          # type: ignore[index]
@@ -9788,9 +9829,11 @@ def run_gui() -> None:
             finally:
                 dlg.config(cursor="")
             same_ = lambda q: os.path.normcase(os.path.normpath(q))  # noqa: E731
-            if path.lower().endswith(".bmp"):                        # only one cut-out portrait at a time: the old one
-                for c in [c for c in cells if cut_out(c["path"])     # goes. The portrait it wears in the game, and
-                          and same_(c["path"]) != same_(path)]:      # anything touched up, are not ours to delete
+            theirs_ = worn_elsewhere(key)                            # a cut another creature wears is not ours
+            if path.lower().endswith(".bmp"):                        # to sweep up - that is how a decloned bunch
+                for c in [c for c in cells if cut_out(c["path"])     # lost the one picture they all wore.
+                          and same_(c["path"]) != same_(path)        # Otherwise one cut-out portrait at a time:
+                          and same_(c["path"]) not in theirs_]:      # the old one goes
                     try:
                         os.remove(c["path"])
                     except OSError:
@@ -10399,6 +10442,12 @@ def run_gui() -> None:
             # from the plain picture, so discarding a touched-up card takes its original with it
             files = [f for q in paths for f in files_of(str(plain_of(q)))]
             same = lambda q: os.path.normcase(os.path.normpath(q))  # noqa: E731
+            theirs = worn_elsewhere(key)                             # what another creature wears stays, whoever's
+            held = [f for f in files if same(f) in theirs]           # name is on the file
+            files = [f for f in files if same(f) not in theirs]
+            if not files:
+                gstat.set(f"Kept: {len(held)} picture(s) here are the portrait proposed for another creature.")
+                return
             cur = props.get(key)
             used = bool(cur) and same(cur) in {same(f) for f in files}
             if used:
@@ -10430,7 +10479,9 @@ def run_gui() -> None:
                 refresh_table_only()
                 if callable(after):
                     after()                                          # type: ignore[operator]
-            gstat.set(f"Discarded {len(gone)} picture(s)." + (f" {failed} file(s) could not be deleted." if failed else ""))
+            gstat.set(f"Discarded {len(gone)} picture(s)."
+                      + (f" {len(held)} kept: another creature wears them." if held else "")
+                      + (f" {failed} file(s) could not be deleted." if failed else ""))
             tick_count()
 
         def discard_ticked() -> None:
