@@ -48,9 +48,10 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 VERSION = "2.0.1"
 T_BMP, T_WAV, T_BCS, T_IDS, T_CRE, T_DLG, T_2DA = 0x0001, 0x0004, 0x03EF, 0x03F0, 0x03F1, 0x03F3, 0x03F4
-T_ARE, T_WMP = 0x03F2, 0x03F7
+T_ARE, T_WMP, T_STO = 0x03F2, 0x03F7, 0x03F6
 EXT = {T_BMP: ".bmp", T_WAV: ".wav", T_BCS: ".bcs", T_IDS: ".ids", T_CRE: ".cre", T_DLG: ".dlg", T_2DA: ".2da",
-       T_ARE: ".are", T_WMP: ".wmp"}
+       T_ARE: ".are", T_WMP: ".wmp", T_STO: ".sto"}
+STO_RUMOR = 0x44                                                     # the gossip a store hands out with a drink
 SOURCE_EXTS = {".tra", ".d", ".baf", ".tph", ".tpa", ".tpp", ".tp2", ".tp3", ".tpl"}
 NO_PORTRAIT = {"", "NONE", "NO_PORT", "NOPORT"}
 SEX_NAMES = {1: "Male", 2: "Female", 3: "Other", 4: "Neither"}
@@ -642,14 +643,31 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
                 "anim": nice(an) or (f"0x{c['anim']:04X}" if c["anim"] else ""),
                 "colors": creature_colors(c.get("colors") or [], pal, rsets, str(c.get("cre") or ""))}
 
+    # A tavern's gossip is a dialog of its own and nobody speaks it: the store hands a line out when a drink is
+    # bought, and no creature, map or script ever names it. Without this they sit in the list as Unknown, waiting
+    # for a portrait that has nobody to wear it.
+    rumor_of: Dict[str, str] = {}
+    if orphans:
+        progress("Looking for the gossip taverns hand out...")
+        for sn_ in game.names(T_STO):
+            sb_ = game.get(sn_, T_STO, STO_RUMOR + 8) or b""
+            if len(sb_) < STO_RUMOR + 8 or sb_[:4] != b"STOR":
+                continue
+            d_ = sb_[STO_RUMOR:STO_RUMOR + 8].split(b"\x00")[0].decode("latin-1").strip().upper()
+            if d_ in orphans:
+                ref_ = int.from_bytes(sb_[0x0C:0x10], "little")
+                rumor_of.setdefault(d_, (strip_name(ref_) if ref_ < 0x7FFFFFFF else "") or sn_)
+
     rows: Dict[str, dict] = {}
     for dn, refs in per_dlg.items():
         cs, how, via = resolve(dn)
+        if not cs and dn in rumor_of:                                # nobody says it: the tavern does
+            how, via = "rumor", rumor_of[dn]
         c = cs[0] if cs else None
         name = ""
         for cc in cs:
             name = name or strip_name(cc["long"]) or strip_name(cc["short"])
-        name = name or f"Unknown ({dn})"
+        name = name or (f"Rumors at {rumor_of[dn]}" if dn in rumor_of else f"Unknown ({dn})")
         key = name.casefold() if merge_names else dn
         r = rows.setdefault(key, {"name": name, "lines": 0, "large": "", "small": "", "race": "", "sex": "", "anim": "",
                                   "dialogs": [], "cres": [], "found": False, "refs": set(), "how": [], "_infos": []})
@@ -784,7 +802,12 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     for r in out:
         notes: List[str] = []
         for dn, how in r["how"]:
-            if how not in ("", "guess", "related", "script", "scriptname", "area"):
+            if how not in ("", "guess", "related", "script", "scriptname", "area", "rumor"):
+                continue
+            if how == "rumor":
+                notes.append(f"No creature says these lines. {r['via'].get(dn, 'A store')} hands dialog {dn} out as "
+                             "gossip when a drink is bought, and the game shows no speaker and no portrait with "
+                             "them, so there is nothing here to give a face to.")
                 continue
             if how == "area":
                 notes.append(f"No creature file points at dialog {dn}. The map {r['via'].get(dn, '')} places these "
