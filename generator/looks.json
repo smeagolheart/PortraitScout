@@ -110,9 +110,9 @@
   "scar_terms": {
     "_about": "Offered as 'Scars' in the Propose tab, from none to fresh wounds. scar_default is used when nothing is picked (a creature's own description, the gallery's Generate). Klein paints the words as written, so each step names a little more.",
     "None": "",
-    "Few": "a thin pale healed scar on one cheek",
-    "Scarred": "a pale healed scar across the brow and cheek",
-    "Heavy": "a heavily scarred face, many pale healed scars across the cheeks, brow and lips",
+    "Few": "wrinkled skin",
+    "Scarred": "a thin white healed scar on one cheek",
+    "Heavy": "heavily scarred face, many pale healed scars across the cheeks, brow and lips",
     "Wounded": "fresh bleeding cuts across the face, a split lip, dried blood on the cheek"
   },
   "scar_default": "Few",
@@ -414,7 +414,7 @@
       "outfit": ""
     },
     "Barbarian": {
-      "text": "a northern tribesman of the Ten Towns dressed in heavy furs and hide, a thick fur mantle over the shoulders, a wind-burned weathered face",
+      "text": "dressed in heavy furs and hide, a thick fur mantle over the shoulders, a wind-burned weathered face, skin wrinkles, leathery skin, long bushy full beard",
       "outfit": ""
     },
     "Barbarian Shaman": {
@@ -484,6 +484,12 @@
     "Hobgoblin": {
       "text": "a rusty steel winged helmet with straight horns, steel shoulder pads, brown shirt",
       "outfit": ""
+    },
+    "Halfdragon": {
+      "text": "great horns curving back and round from the brow like a ram's, the tops of folded dragon wings rising behind the shoulders, battered steel shoulder plates"
+    },
+    "Halfdragon Black": {
+      "text": "great horns curving back and round from the brow like a ram's, the tops of folded dragon wings rising behind the shoulders, the scales glossy blue-black, battered steel shoulder plates"
     }
   },
   "young_lead": "A young {person} of about twenty, with youthful smooth skin.",
@@ -585,7 +591,8 @@
       "brown": 40,
       "black": 30,
       "dark brown": 15,
-      "blond": 8,
+      "blond": 20,
+      "gray": 8,
       "auburn": 4,
       "red": 3
     },
@@ -1447,7 +1454,7 @@
     "dragon": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
     "drake": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
     "wyvern": "a wyvern, with the head of a wyvern and nothing human about it: a narrow scaled head, long jaws of needle teeth, slit yellow eyes, a lean scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
-    "half dragon": "half-dragon, a towering humanoid: scaled hide, a heavy dragon's brow and small horns, a jutting fanged jaw, slit eyes",
+    "half dragon": "half-dragon, a towering humanoid: scaled hide, a heavy dragon's brow, a jutting fanged jaw, slit eyes",
     "elemental": "an elemental, a being made of its element and nothing else, with no face of flesh - the shape of a head and shoulders formed out of the element itself, burning eyes",
     "giant": "a giant, a huge brutish humanoid: a massive coarse-featured face, a heavy jaw and brow, small deep-set eyes, a thick neck and enormous shoulders",
     "dwarf underdark": "duergar, a gray dwarf of the Underdark: ashen gray skin, a bald head or a thin colorless beard, deep-set black eyes used to the dark",
