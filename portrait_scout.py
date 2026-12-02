@@ -288,6 +288,9 @@ _OTHER_LANG_WORDS = ("french", "german", "italian", "spanish", "polish", "russia
 
 
 _TOKEN = re.compile(r"[A-Za-z0-9_!#$%@&\-]{3,8}")
+_AT_REF = re.compile(r"@(-?\d+)")                                    # a line asked for by number: SAY @2333
+_TRA_IS_A_TABLE = 3000                                               # .tra entries past which it is a dump of a
+#                                                                      string table rather than a mod's own text
 
 
 def mod_strings(mod_dir: str, progress: Progress) -> Tuple[Set[str], Set[str], Set[str]]:
@@ -295,6 +298,8 @@ def mod_strings(mod_dir: str, progress: Progress) -> Tuple[Set[str], Set[str], S
     found: Set[str] = set()
     tokens: Set[str] = set()
     shipped: Set[str] = set()
+    tables: List[Tuple[str, str]] = []                               # .tra files that are a whole string table
+    refs: Set[str] = set()                                           # the @numbers the mod's own files ask for
     files = 0
     for root, dirs, names in os.walk(mod_dir):
         dirs[:] = [d for d in dirs if d.lower() not in {"backup", ".git", "__pycache__"}]
@@ -321,12 +326,30 @@ def mod_strings(mod_dir: str, progress: Progress) -> Tuple[Set[str], Set[str], S
                 except UnicodeDecodeError:
                     continue
             files += 1
+            if n.lower().endswith(".tra") and text.count("\n@") > _TRA_IS_A_TABLE:
+                tables.append((p, text))                             # a whole string table, not lines of its
+                continue                                             # own: see below
             tokens.update(t.upper() for t in _TOKEN.findall(text))
             for m in _STR_RE.finditer(text):
                 s = m.group(1) or m.group(2) or m.group(3) or ""
                 if 3 <= len(s) <= 4000:
                     found.add(normalize(s))
+            refs.update(m.group(1) for m in _AT_REF.finditer(text))
         progress(f"Reading the mod's files... {files}")
+    # A mod can ship a dump of a whole dialog.tlk as its .tra (iwd1_eet's is 41,286 strings, Baldur's Gate 2's
+    # own among them). Every string in it would make its speaker a speaker of the mod - Bodhi listed under an
+    # Icewind Dale mod. Only the lines the mod's own dialogs and scripts ask for by number are its own.
+    for p, text in tables:
+        kept = 0
+        for m in _TRA_RE.finditer(text):
+            if m.group(1) not in refs:
+                continue
+            kept += 1
+            s = _unq(m.group(2))
+            if 3 <= len(s) <= 4000:
+                found.add(normalize(s))
+            tokens.update(t.upper() for t in _TOKEN.findall(s))
+        progress(f"{os.path.basename(p)} holds a whole string table; counting the {kept:,} line(s) the mod uses.")
     found.discard("")
     return found, tokens, shipped
 
@@ -610,6 +633,15 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     def strip_name(strref: int) -> str:
         return _COLOR.sub(r"\1", tlk.text(strref)).strip() if strref >= 0 else ""
 
+    def look_of(c: dict) -> dict:
+        """How one creature file looks: race, gender, animation and the colors it is painted in."""
+        an = anim_ids.get(c["anim"]) or anim_ids.get(c["anim"] & 0xFF00) or ""
+        return {"race": nice(race_ids.get(c["race"], ""))
+                        or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else ""),
+                "sex": SEX_NAMES.get(c["sex"], ""),
+                "anim": nice(an) or (f"0x{c['anim']:04X}" if c["anim"] else ""),
+                "colors": creature_colors(c.get("colors") or [], pal, rsets, str(c.get("cre") or ""))}
+
     rows: Dict[str, dict] = {}
     for dn, refs in per_dlg.items():
         cs, how, via = resolve(dn)
@@ -620,7 +652,7 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
         name = name or f"Unknown ({dn})"
         key = name.casefold() if merge_names else dn
         r = rows.setdefault(key, {"name": name, "lines": 0, "large": "", "small": "", "race": "", "sex": "", "anim": "",
-                                  "dialogs": [], "cres": [], "found": False, "refs": set(), "how": []})
+                                  "dialogs": [], "cres": [], "found": False, "refs": set(), "how": [], "_infos": []})
         r["lines"] += len(refs)
         r["refs"] |= refs
         r.setdefault("ref_of", {}).update(dict.fromkeys(refs, dn))   # which dialog each line came out of
@@ -632,16 +664,13 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
             for cc in cs:
                 if cc["cre"] not in r["cres"]:
                     r["cres"].append(cc["cre"])
-                for k in ("large", "small"):
+                    r["_infos"].append(cc)                           # kept one by one, so Declone can give each
+                for k in ("large", "small"):                         # creature file a portrait of its own
                     v = cc[k]
                     if v.upper() not in NO_PORTRAIT and v.upper() not in (x.upper() for x in r[k].split("/")):
                         r[k] = f"{r[k]}/{v}" if r[k] else v
             if not r["race"]:
-                r["race"] = nice(race_ids.get(c["race"], "")) or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else "")
-                r["sex"] = SEX_NAMES.get(c["sex"], "")
-                an = anim_ids.get(c["anim"]) or anim_ids.get(c["anim"] & 0xFF00) or ""
-                r["anim"] = nice(an) or (f"0x{c['anim']:04X}" if c["anim"] else "")
-                r["colors"] = creature_colors(c.get("colors") or [], pal, rsets, str(c.get("cre") or ""))
+                r.update(look_of(c))
     # one row per NPC: dialogs of the same-named creature are one row when they share a creature file or portrait, or
     # do not differ in race / gender / animation (two different "Guard" creatures stay apart)
     merged: Dict[str, List[dict]] = defaultdict(list)
@@ -679,6 +708,28 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
         else:
             merged[r["name"].casefold()].append(r)
     out = sorted(rows.values(), key=lambda r: (-r["lines"], r["name"].lower()))
+    for r in out:
+        # One dialog shared by a dozen creature files (DTOWNGEN: the chair-sitters, the stool-sitters, the men and
+        # the women of Kuldahar) is one row, and one portrait would go to all of them. Each file gets a row of its
+        # own to Declone into, so the women need not wear a man's face. Rows a name-only merge made keep theirs.
+        if r.get("parts") or len(r["cres"]) < 2 or len(r.get("_infos") or []) < 2:
+            continue
+        parts = []
+        for cc in r["_infos"]:
+            one = _snapshot(r)
+            one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
+            one.update(look_of(cc))
+            one["large"] = "" if cc["large"].upper() in NO_PORTRAIT else cc["large"]
+            one["small"] = "" if cc["small"].upper() in NO_PORTRAIT else cc["small"]
+            own = strip_name(cc["long"]) or strip_name(cc["short"])
+            one["name"] = own if own and own != r["name"] else f"{r['name']} ({cc['cre']})"
+            #                                                        KUMIREK is Mirek, sharing the townsfolk dialog;
+            #                                                        the rest are told apart by their file
+            one["origin"] = list(r.get("origin") or []) + [
+                f"Creature file {cc['cre']}, one of the {len(r['_infos'])} that share this conversation. "
+                "Decloned, so it can have a portrait of its own."]
+            parts.append(one)
+        r["parts"] = parts
 
     def bmp_dims(nm: str) -> str:
         b = game.get(nm, T_BMP, 64) if nm else None
@@ -1701,6 +1752,29 @@ def analyze_source(game_dir: str, mod_dir: str, merge_names: bool = False, progr
     for key, g in rows.items():
         if len(bits[key]) > 1:
             g["parts"] = bits[key]
+    for g in rows.values():                                          # several creature files behind one dialog:
+        infos_ = list({c["cre"]: c for c in (g.get("_infos") or [])}.values())   # a row each, so Declone can give
+        if g.get("parts") or len(infos_) < 2:                        # each file a portrait of its own
+            continue
+        parts_ = []
+        for cc in infos_:
+            one = _snapshot(g)
+            one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
+            an_ = (anim_ids.get(cc["anim"]) or anim_ids.get(cc["anim"] & 0xFF00) or "") if cc["anim"] else ""
+            one["race"] = nice(race_ids.get(cc["race"], "")) or RACE_FALLBACK.get(
+                cc["race"], f"race {cc['race']}" if cc["race"] else "")
+            one["sex"] = SEX_NAMES.get(cc["sex"], "")
+            one["anim"] = nice(an_) or (f"0x{cc['anim']:04X}" if cc["anim"] else "")
+            if pal_ and cc.get("colors"):
+                one["colors"] = creature_colors(cc.get("colors") or [], pal_, rsets_, str(cc.get("cre") or ""))
+            one["large"] = "" if (cc["large"] or "").upper() in NO_PORTRAIT else cc["large"]
+            one["small"] = "" if (cc["small"] or "").upper() in NO_PORTRAIT else cc["small"]
+            one["name"] = f"{g['name']} ({cc['cre']})"
+            one["origin"] = list(g.get("origin") or []) + [
+                f"Creature file {cc['cre']}, one of the {len(infos_)} that share this conversation. "
+                "Decloned, so it can have a portrait of its own."]
+            parts_.append(one)
+        g["parts"] = parts_
     out = sorted(rows.values(), key=lambda r: (-r["lines"], r["name"].lower()))
     every = out + [p for r_ in out for p in (r_.get("parts") or [])]
 
@@ -2719,7 +2793,9 @@ def save_settings(d: dict) -> None:
         pass
 
 
-POOL_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tga", ".gif", ".bmp")
+POOL_EXT = (".png", ".jpg", ".jpeg", ".jfif", ".webp", ".tga", ".gif", ".bmp")
+#   .jfif is a JPEG under another name (what some image makers hand out): the pictures open either way, it is
+#   only the lists of file endings that would otherwise step over them
 POOL_MADE = re.compile(r"^(.*?)_([A-Za-z0-9#!-]{1,8})_(?:[ce]\d+_\d{8}-\d{6}|[fp]\d+|gnow)", re.I)
 
 
@@ -2877,7 +2953,7 @@ def plain_of(path: str) -> Path:
         return q
     cut = next(len(x) for x in ("_ghost", "_touch", "_skin") if q.stem.endswith(x))
     return next((x for x in (q.with_name(q.stem[:-cut] + e) for e in
-                             (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tga", ".gif", ".tif"))
+                             (".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".webp", ".tga", ".gif", ".tif"))
                  if x.is_file()), q)
 
 
@@ -4712,34 +4788,42 @@ def run_gui() -> None:
         build_pool()
         pool_canvas.yview_moveto(0)
 
-    def pool_nav(bar: object, page: int, pages: int, per: int, total: int) -> None:
-        """< Previous, Page [n] of N, Next >: as the gallery has them. Type a page number and press Enter."""
-        for w_ in bar.winfo_children():                              # type: ignore[attr-defined]
-            w_.destroy()
+    def page_nav(bar: object, page: int, pages: int, per: int, total: int,
+                 turn: Callable[[int, Optional[int]], None], empty: str = "") -> None:
+        """< Previous, Page [n] of N, Next >, and the page number to type into. The gallery, the Expanded view,
+        the pool and the pool chooser all page the same way; this is the one that draws it."""
         if pages <= 1:
-            bar.config(highlightthickness=0)                         # type: ignore[attr-defined]
+            if empty:
+                tk.Label(bar, text=empty, fg="#555").pack(side="left")   # type: ignore[arg-type]
+            else:
+                bar.config(highlightthickness=0)                     # type: ignore[attr-defined]
             return
         bar.config(highlightthickness=2, highlightbackground="#8a8f98", highlightcolor="#8a8f98", padx=4, pady=2)   # type: ignore[attr-defined]
-        tk.Button(bar, text=f"< Previous {per}", command=lambda: pool_turn(-1),
+        tk.Button(bar, text=f"< Previous {per}", command=lambda: turn(-1, None),   # type: ignore[arg-type]
                   state="normal" if page > 0 else "disabled").pack(side="left", padx=6)
         bg_ = bar.cget("bg")                                         # type: ignore[attr-defined]
-        tk.Label(bar, text="Page", bg=bg_, fg="#555").pack(side="left", padx=(6, 2))
+        tk.Label(bar, text="Page", bg=bg_, fg="#555").pack(side="left", padx=(6, 2))   # type: ignore[arg-type]
         pv_ = tk.StringVar(value=str(page + 1))
-        pe_ = tk.Entry(bar, textvariable=pv_, width=4, justify="center")
+        pe_ = tk.Entry(bar, textvariable=pv_, width=4, justify="center")   # type: ignore[arg-type]
         pe_.pack(side="left")
 
         def jump(_e: object = None) -> None:
             try:
-                pool_turn(0, int(pv_.get().strip()) - 1)
+                turn(0, max(0, min(pages - 1, int(pv_.get().strip()) - 1)))
             except ValueError:
                 pass
         pe_.bind("<Return>", jump)
         pe_.bind("<KP_Enter>", jump)
         first = page * per
-        tk.Label(bar, text=f"of {pages}  ({first + 1:,}-{min(first + per, total):,} of {total:,})", bg=bg_,
+        tk.Label(bar, text=f"of {pages}  ({first + 1:,}-{min(first + per, total):,} of {total:,})", bg=bg_,   # type: ignore[arg-type]
                  fg="#555").pack(side="left", padx=(2, 6))
-        tk.Button(bar, text=f"Next {per} >", command=lambda: pool_turn(1),
+        tk.Button(bar, text=f"Next {per} >", command=lambda: turn(1, None),   # type: ignore[arg-type]
                   state="normal" if page < pages - 1 else "disabled").pack(side="left", padx=6)
+
+    def pool_nav(bar: object, page: int, pages: int, per: int, total: int) -> None:
+        for w_ in bar.winfo_children():                              # type: ignore[attr-defined]
+            w_.destroy()
+        page_nav(bar, page, pages, per, total, lambda d, to=None: pool_turn(d, to))
 
     def pool_tick_page() -> None:
         """Tick everything on this page - or untick it, when it is all ticked already."""
@@ -5086,8 +5170,7 @@ def run_gui() -> None:
                 sel, rows = tree.selection(), sorted_rows()
                 idx = tree.index(sel[0]) if sel else -1
                 if generator_module() is None:
-                    gen_hint("The generator folder is missing: generator/portrait_generator.py should sit "
-                             "beside portrait_scout.py. See generator/README.md.")
+                    gen_hint(gen_missing())
                 else:
                     generate_dialog(rows[idx] if 0 <= idx < len(rows) else None)
         else:
@@ -5297,7 +5380,7 @@ def run_gui() -> None:
         if not m_:
             return ""
         base_ = os.path.join(os.path.dirname(bmp), os.path.basename(bmp)[:m_.start()])
-        for ext_ in (".png", ".jpg", ".jpeg", ".webp"):
+        for ext_ in (".png", ".jpg", ".jpeg", ".jfif", ".webp"):
             if os.path.isfile(base_ + ext_):
                 return base_ + ext_
         return ""
@@ -5666,6 +5749,14 @@ def run_gui() -> None:
             cb_.pack(side="right")
             tooltip(cb_, "Show only the pictures made for a creature of the same race and sex, which is "
                          "who is in them.")
+        def pick_turn(d: int, to: Optional[int] = None) -> None:
+            lot_ = all_spare()
+            last_ = max(0, (len(lot_) - 1) // PICK_PAGE)
+            page_["n"] = max(0, min(last_, page_["n"] + d if to is None else to))
+            fill()
+            cv.yview_moveto(0)
+        navbar = tk.Frame(w)
+        navbar.pack(fill="x", padx=10)
         cv = tk.Canvas(w, bg=CARD, highlightthickness=0, width=5 * 170, height=3 * 230)
         sb = ttk.Scrollbar(w, orient="vertical", command=cv.yview)
         cv.configure(yscrollcommand=sb.set)
@@ -5705,16 +5796,25 @@ def run_gui() -> None:
             fill()
             said.set(f"Deleted {went:,} file(s)." + (f" {bad:,} could not be deleted." if bad else ""))
 
+        PICK_PAGE = 300                                              # a page at a time: 2,500 thumbnails at
+        page_ = {"n": 0}                                             # once take an age
+
+        def all_spare() -> List[Path]:
+            return [q for q in spare if fit(q)] if only.get() else list(spare)
+
         def shown() -> List[Path]:
-            return ([q for q in spare if fit(q)] if only.get() else list(spare))[:300]
+            lot_ = all_spare()
+            first_ = page_["n"] * PICK_PAGE
+            return lot_[first_:first_ + PICK_PAGE]
 
         def tick_all() -> None:
             on_ = not all(v.get() for v in ticked.values()) if ticked else True
             for v in ticked.values():
                 v.set(on_)
-            tick_b.config(text="Untick all" if on_ else "Tick all")
+            tick_b.config(text="Untick page" if on_ else "Tick page")
 
-        tick_b = ttk.Button(top_, text="Tick all", command=lambda: tick_all())
+        tick_b = ttk.Button(top_, text="Tick page", command=lambda: tick_all())   # this page: the ticks are the
+        #                                                              page's, as the pool's own Tick page is
         del_b = ttk.Button(top_, text="Delete ticked",
                            command=lambda: spares_gone([q for q in shown() if ticked.get(str(q)) and ticked[str(q)].get()]))
         del_b.pack(side="right", padx=(10, 0))
@@ -5750,12 +5850,18 @@ def run_gui() -> None:
             for x in inner.winfo_children():
                 x.destroy()
             hold.clear()
-            lot = [q for q in spare if fit(q)] if only.get() else list(spare)
+            lot = all_spare()
+            pages_ = max(1, (len(lot) + PICK_PAGE - 1) // PICK_PAGE)
+            page_["n"] = min(page_["n"], pages_ - 1)
             said.set(f"{len(lot):,} spare picture(s) - click one")
+            for w_ in navbar.winfo_children():
+                w_.destroy()
+            page_nav(navbar, page_["n"], pages_, PICK_PAGE, len(lot), pick_turn)
             keep_ = {k: v.get() for k, v in ticked.items()}
             ticked.clear()
             cur["cells"] = []
-            for i, q in enumerate(lot[:300]):
+            first_ = page_["n"] * PICK_PAGE
+            for i, q in enumerate(lot[first_:first_ + PICK_PAGE]):
                 cell = tk.Frame(inner, bg=CARD, padx=4, pady=4, highlightthickness=3,
                                 highlightbackground=CARD, highlightcolor=CARD)
                 cur["cells"].append((cell, q))
@@ -5897,6 +6003,11 @@ def run_gui() -> None:
         m.add_separator()
         m.add_command(label="Add from the pool...", command=lambda: auto_from_pool(r))
         m.add_command(label="Open in Propose", command=lambda: auto_open(r))
+        dl_m, dl_mw = declone_label(r)
+        if dl_m:
+            m.add_command(label=f"{dl_m}  -  {dl_mw}", command=lambda: toggle_declone(r))
+        m.add_separator()
+        copy_items(m, r)
         try:
             m.tk_popup(e.x_root, e.y_root)                           # type: ignore[attr-defined]
         finally:
@@ -5904,7 +6015,10 @@ def run_gui() -> None:
 
     def auto_card(parent: object, r: dict, ent: dict) -> object:
         card = tk.Frame(parent, bg=CARD, bd=1, relief="solid", padx=6, pady=6)   # type: ignore[arg-type]
-        info = tk.Frame(card, bg=CARD, width=150, height=AUTO_TH + 30)
+        # the column is a fixed height so the cards line up, and anything past the bottom is simply cut off
+        info = tk.Frame(card, bg=CARD, width=150, height=AUTO_TH + 56)   # 26 of it is room for Declone, which
+        #                                                              only some rows have: the same height for
+        #                                                              every card keeps the rows level
         info.pack(side="left", fill="y", padx=(0, 6))
         info.pack_propagate(False)
         nm_lab = tk.Label(info, text=str(r.get("name") or "?"), bg=CARD, font=("TkDefaultFont", 10, "bold"),
@@ -5912,20 +6026,37 @@ def run_gui() -> None:
         nm_lab.pack(fill="x")
         nm_lab.bind("<Button-1>", lambda e: copy_text(str(r.get("name") or "")))
         cre_ = ", ".join(r.get("cre_list") or [])
-        if cre_:
-            nm_lab.bind("<Button-3>", lambda e: copy_text(cre_))
-        tooltip(nm_lab, "Click: copy the name. Right-click: copy the creature file name" + (f" ({cre_})." if cre_ else "."))
+        nm_lab.bind("<Button-3>", lambda e: row_menu(e, r, root))
+        tooltip(nm_lab, "Click: copy the name. Right-click: ignore it, keep a borrowed face, and copy the name, "
+                        "the creature file or the dialog for NearInfinity" + (f" ({cre_})." if cre_ else "."))
         sub = " ".join(x for x in (shown_sex(r.get("sex")).title(), str(r.get("race") or "").title()) if x)
         tk.Label(info, text=(sub + "\n" if sub else "") + str(r.get("anim") or ""), bg=CARD, fg="#555",
                  wraplength=145, justify="left", anchor="w").pack(fill="x")
-        ln_ = tk.Label(info, text=f"{int(r.get('lines', 0) or 0)} lines", bg=CARD, fg="#1a5fb4", anchor="w",
+        meta_ = tk.Frame(info, bg=CARD)                              # the files and the line count share a
+        meta_.pack(fill="x", pady=(1, 5))                            # line: the column is only so tall
+        cl_ = list(r.get("cre_list") or [])                          # a row can stand for a dozen creature
+        if cl_:                                                      # files; the gallery lists them, here they
+            cre_txt = cl_[0] if len(cl_) == 1 else f"{len(cl_)} creature files"   # would not fit
+            cre_lab = tk.Label(meta_, text=cre_txt, bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 8, "underline"))
+            cre_lab.pack(side="left")
+            cre_lab.bind("<Button-1>", lambda e: copy_text(", ".join(cl_)))
+            _dif_, how_ = cre_spread(r)
+            tooltip(cre_lab, ("Creature file " if len(cl_) == 1 else
+                              f"The {len(cl_)} creature files this one row stands for, each a creature of its own "
+                              "in the game: ")
+                    + ", ".join(cl_[:24]) + (f" and {len(cl_) - 24} more" if len(cl_) > 24 else "")
+                    + ". Click to copy, to paste into NearInfinity's search." + (f"\n\n{how_}" if how_ else ""))
+        ln_ = tk.Label(meta_, text=f"{int(r.get('lines', 0) or 0)} lines", bg=CARD, fg="#1a5fb4",
                        cursor="hand2", font=("TkDefaultFont", 9, "underline"))
-        ln_.pack(fill="x", pady=(2, 6))
+        ln_.pack(side="right")
         ln_.bind("<Button-1>", lambda e: show_lines(r))              # what they say, and play it: as in the gallery
+        dl_a, dl_aw = declone_label(r)                               # as the gallery card has it: a row standing
+        if dl_a:                                                     # for several creatures can be taken apart
+            dla_ = tk.Button(info, text=dl_a, font=("TkDefaultFont", 8), command=lambda: toggle_declone(r))
+            dla_.pack(fill="x", pady=(0, 6))
+            tooltip(dla_, dl_aw)
         picked = auto_picked(r, ent)
-        if False:
-            tk.Label(info, text="Proposal changed elsewhere", bg=CARD, fg="#b45309", wraplength=145,
-                     justify="left", anchor="w").pack(fill="x")
         bb = tk.Frame(info, bg=CARD)
         bb.pack(side="bottom", fill="x")
         crop_ = tk.Frame(bb, bg=CARD)
@@ -6299,7 +6430,7 @@ def run_gui() -> None:
     def auto_start(rows_: List[dict], ask: bool, count: Optional[int] = None) -> None:
         pg_ = generator_module()
         if pg_ is None:
-            auto_status("The generator folder is missing: see generator/README.md.")
+            auto_status(gen_missing())
             return
         try:
             n = max(1, min(8, int(auto_n.get())))
@@ -6690,31 +6821,9 @@ def run_gui() -> None:
         auto_fill()
 
     def auto_nav(bar: object, page: int, pages: int, per: int, total: int) -> None:
-        """< Previous, Page [n] of N, Next >: as the gallery has them. Type a page number and press Enter."""
-        if pages <= 1:
-            tk.Label(bar, text=f"{total} creature(s)", fg="#555").pack(side="left")
-            return
-        bar.config(highlightthickness=2, highlightbackground="#8a8f98", highlightcolor="#8a8f98", padx=4, pady=2)   # type: ignore[attr-defined]
-        tk.Button(bar, text=f"< Previous {per}", command=lambda: auto_turn(-1),
-                  state="normal" if page > 0 else "disabled").pack(side="left", padx=6)
-        bg_ = bar.cget("bg")                                         # type: ignore[attr-defined]
-        tk.Label(bar, text="Page", bg=bg_, fg="#555").pack(side="left", padx=(6, 2))
-        pv_ = tk.StringVar(value=str(page + 1))
-        pe_ = tk.Entry(bar, textvariable=pv_, width=4, justify="center")
-        pe_.pack(side="left")
+        page_nav(bar, page, pages, per, total, lambda d, to=None: auto_turn(d, to),
+                 empty=f"{total} creature(s)")
 
-        def jump(_e: object = None) -> None:
-            try:
-                auto_turn(0, int(pv_.get().strip()) - 1)
-            except ValueError:
-                pass
-        pe_.bind("<Return>", jump)
-        pe_.bind("<KP_Enter>", jump)
-        first = page * per
-        tk.Label(bar, text=f"of {pages}  ({first + 1}-{min(first + per, total)} of {total})", bg=bg_,
-                 fg="#555").pack(side="left", padx=(2, 6))
-        tk.Button(bar, text=f"Next {per} >", command=lambda: auto_turn(1),
-                  state="normal" if page < pages - 1 else "disabled").pack(side="left", padx=6)
     auto_count_var = tk.StringVar(value="")
 
     def open_path(p: str) -> None:
@@ -6767,6 +6876,8 @@ def run_gui() -> None:
             m.add_command(label="Open the folder it is in",
                           command=lambda: open_path(str(Path(props[rowkey(r)]).parent)))
             m.add_command(label="Work on this creature in the Propose tab", command=lambda: generate_dialog(r))
+            m.add_separator()
+            copy_items(m, r)
             m.add_separator()
             m.add_command(label="Remove this proposal", command=exp_remove)
         else:
@@ -7885,6 +7996,22 @@ def run_gui() -> None:
         par = r.get("_parent") or (r if r.get("parts") else None)
         return par, len(par["parts"]) if par else 0
 
+    def cre_spread(r: dict) -> Tuple[bool, str]:
+        """Whether the creature files behind one row really look different, and how. Two files of the same girl
+        are one portrait's work; a dozen townsfolk are men, women and three animations."""
+        ps = [p for p in (r.get("parts") or []) if p.get("one_cre")]
+        if len(ps) < 2:
+            return False, ""
+        looks: Dict[Tuple[str, str, str], List[str]] = {}
+        for p_ in ps:
+            looks.setdefault((str(p_.get("race") or ""), str(p_.get("sex") or ""), str(p_.get("anim") or "")),
+                             []).append(str(p_["one_cre"]))
+        if len(looks) == 1:
+            return False, "They are alike in race, gender and animation, so one portrait suits them all."
+        say = "; ".join(f"{', '.join(v)}: " + (" ".join(x for x in (k[1], k[0], k[2]) if x) or "nothing known")
+                        for k, v in list(looks.items())[:8])
+        return True, f"They are not alike - {len(looks)} different looks. {say}"
+
     def declone_label(r: dict) -> Tuple[str, str]:
         """(button, what it does) for taking a name-only merge apart, or putting it back."""
         par, n = clones_of(r)
@@ -7894,8 +8021,9 @@ def run_gui() -> None:
         split = set((st.get("declone") or {}).get(str(res["mod"]), [])) if res else set()
         if rowkey(par) in split:
             return "Merge", f"Put the {n} \"{par['name']}\" creatures back in one row."
+        _dif, how = cre_spread(par)
         return "Declone", (f"List the {n} \"{par['name']}\" creatures one by one, so each can have a "
-                           "portrait of its own.")
+                           "portrait of its own." + (f" {how}" if how else ""))
 
     def toggle_declone(r: dict) -> None:
         par, n = clones_of(r)
@@ -7910,7 +8038,20 @@ def run_gui() -> None:
             status.set(f"{par['name']}: back in one row.")
         else:
             lst.append(k)
-            status.set(f"{par['name']}: listed as {n} separate creatures.")
+            took_ = 0
+            for p_ in (par.get("parts") or []):                      # each of them was wearing what the bunch
+                pk_ = rowkey(p_)                                     # had; keep it, so decloning takes nothing
+                if pk_ and pk_ != k and k in props and pk_ not in props:   # away. Change one and the rest stay
+                    props[pk_] = props[k]
+                    took_ += 1
+                ent_ = (auto_store().get(k) or {})
+                if ent_.get("crop") and pk_ and not (auto_store().get(pk_) or {}).get("crop"):
+                    auto_store().setdefault(pk_, {"paths": []}).update(
+                        {"crop": dict(ent_["crop"]), "crop_locked": bool(ent_.get("crop_locked"))})
+            if took_:
+                persist_props()
+            status.set(f"{par['name']}: listed as {n} separate creatures."
+                       + (" Each keeps the picture that was proposed for them all." if took_ else ""))
         d[str(res["mod"])] = lst                                     # type: ignore[index]
         save_settings(st)
         state["page"] = 0
@@ -7944,7 +8085,10 @@ def run_gui() -> None:
                                          or {c.upper() for c in (r.get("cre_list") or [])} & names))
 
     def rowkey(r: dict) -> str:
-        return ",".join(sorted(set(r["dialogs"])))
+        """What a creature is filed under: its dialogs, and its creature file too when a row was decloned into
+        one row per file (a dozen townsfolk share one dialog, so the dialogs alone cannot tell them apart)."""
+        k = ",".join(sorted(set(r["dialogs"])))
+        return f"{k}#{r['one_cre']}" if r.get("one_cre") else k
 
     def remap_keys(keys: Iterable[str], targets: List[dict]) -> Dict[str, str]:
         """Old key -> the creature it stands for now, for keys that match nothing any more.
@@ -7957,19 +8101,29 @@ def run_gui() -> None:
         old key."""
         live = {rowkey(r): r for r in targets}
         by_dlg: Dict[str, List[str]] = defaultdict(list)
+        by_cre: Dict[str, List[str]] = defaultdict(list)             # the decloned-by-creature-file keys
         for k, r in live.items():
             if k:
                 for d in set(r["dialogs"]):
                     by_dlg[d].append(k)
+                if r.get("one_cre"):
+                    by_cre[str(r["one_cre"])].append(k)
         keys = [k for k in keys if k]
         taken = {k for k in keys if k in live}
         out: Dict[str, str] = {}
         for key in sorted(keys, key=lambda k: (-len(k.split(",")), k)):
             if key in live:
                 continue
-            want = len(set(key.split(",")))
+            base, _sep, cre_ = key.partition("#")                    # one creature file of a decloned row: it is
+            if cre_:                                                 # that file wherever its dialogs ended up
+                c = next((x for x in by_cre.get(cre_, ()) if x not in taken), "")
+                if c:
+                    out[key], _ = c, taken.add(c)
+                    continue
+            key_d = base
+            want = len(set(key_d.split(",")))
             votes: Counter = Counter()
-            for d in set(key.split(",")):
+            for d in set(key_d.split(",")):
                 for cand in by_dlg.get(d, ()):
                     votes[cand] += 1
             best = [(n, -abs(len(set(live[c]["dialogs"])) - want), c) for c, n in votes.items() if c not in taken]
@@ -8012,6 +8166,20 @@ def run_gui() -> None:
             except OSError as e:
                 messagebox.showerror("Portrait Scout", f"Could not save the image:\n{e}", parent=parent)
 
+    def copy_items(menu: object, r: dict) -> None:
+        """What NearInfinity searches on, on every menu a creature has: its name, its creature files, its
+        dialogs. Clicking a name or a creature file on a card copies that one; this is the whole set."""
+        short = lambda t: t if len(t) <= 40 else t[:38] + "..."       # noqa: E731
+        bits = [("name", str(r.get("name") or "")),
+                ("creature file" + ("s" if len(r.get("cre_list") or []) > 1 else ""),
+                 ", ".join(r.get("cre_list") or [])),
+                ("dialog" + ("s" if len(set(r.get("dialogs") or [])) > 1 else ""),
+                 ", ".join(sorted(set(r.get("dialogs") or []))))]
+        for what, txt in bits:
+            if txt:
+                menu.add_command(label=f"Copy the {what}   {short(txt)}",   # type: ignore[attr-defined]
+                                 command=lambda t=txt: copy_text(t))
+
     def row_menu(event: object, r: dict, parent: object) -> None:
         """The right-click menu of a creature, wherever it is shown."""
         menu = tk.Menu(parent, tearoff=0)
@@ -8019,6 +8187,11 @@ def run_gui() -> None:
         menu.add_command(label="Stop ignoring this creature" if on else "Ignore this creature",
                          command=lambda: set_skipped(r, not on))
         keep_item(menu, r)
+        menu.add_command(label="Add a picture from the pool...", command=lambda: auto_from_pool(r))
+        #   reachable without a picture to right-click: a decloned creature with nothing made for it yet had
+        #   no tile to open this from, which is just when one of its family's spares is wanted
+        menu.add_separator()
+        copy_items(menu, r)
         try:
             menu.tk_popup(event.x_root, event.y_root)                # type: ignore[attr-defined]
         finally:
@@ -8068,6 +8241,8 @@ def run_gui() -> None:
         menu.add_command(label="Stop ignoring this creature" if on else "Ignore this creature",
                          command=lambda: set_skipped(r, not on))
         keep_item(menu, r)
+        menu.add_separator()
+        copy_items(menu, r)
         menu.add_separator()
         pp = props.get(rowkey(r))
         n = 0
@@ -8254,7 +8429,7 @@ def run_gui() -> None:
         par = parent or root                          # dialogs belong to the window they were opened from
         p = filedialog.askopenfilename(
             parent=par, title=f"Proposed portrait for {r['name']}", initialdir=os.path.dirname(props.get(rowkey(r), "")) or None,
-            filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tga *.tif *.tiff"), ("All files", "*.*")])
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.jfif *.bmp *.gif *.webp *.tga *.tif *.tiff"), ("All files", "*.*")])
         if p:
             crop_store().pop(rowkey(r), None)                        # a new picture, so any old framing is gone
             props[rowkey(r)] = os.path.normpath(p)
@@ -8478,7 +8653,7 @@ def run_gui() -> None:
                 dirs[:] = [x for x in dirs if x.lower() not in ("backup", "tutu", "bgt")]
                 for n in names:
                     stem_, ext = os.path.splitext(n)
-                    if ext.lower() not in (".bmp", ".png", ".jpg", ".jpeg", ".tga", ".webp", ".gif"):
+                    if ext.lower() not in (".bmp", ".png", ".jpg", ".jpeg", ".jfif", ".tga", ".webp", ".gif"):
                         continue
                     k = stem_.upper()
                     if k not in found or (ext.lower() == ".bmp" and not found[k].lower().endswith(".bmp")):
@@ -8573,10 +8748,17 @@ def run_gui() -> None:
                     spec = importlib.util.spec_from_file_location("portrait_generator", gp)
                     mod = importlib.util.module_from_spec(spec)      # type: ignore[arg-type]
                     spec.loader.exec_module(mod)                     # type: ignore[union-attr]
-                except Exception:  # noqa: BLE001
-                    mod = None
+                except Exception as e:  # noqa: BLE001 - say why, further down: a broken looks.json used to
+                    mod, state["gen_why"] = None, str(e) or e.__class__.__name__   # read as "no generator"
             state["gen"] = mod
         return state["gen"]
+
+    def gen_missing() -> str:
+        """Why there is no generator, in words the person can act on."""
+        why = str(state.get("gen_why") or "")
+        return (f"The generator could not be loaded: {why}" if why else
+                "The generator folder is missing: generator/portrait_generator.py should sit beside "
+                "portrait_scout.py. See generator/README.md.")
 
     def generate_dialog(r: Optional[dict] = None, after: object = None, parent: object = None) -> None:
         """The Propose tab, with the problem shown in it if anything goes wrong while building it."""
@@ -8595,8 +8777,7 @@ def run_gui() -> None:
         pg = generator_module()
         res = state["res"]
         if pg is None:
-            gen_hint("The generator folder is missing: generator/portrait_generator.py should sit beside "
-                     "portrait_scout.py. See generator/README.md.")
+            gen_hint(gen_missing())
             return
         generic = r is None
         if r is None:
@@ -8808,10 +8989,19 @@ def run_gui() -> None:
                 r["face_variant"] = nxt                              # what the picture is painted from
                 save_settings(st)
                 if at < 0:
-                    # Nothing in the description comes from the face draw - a sirine or a troll has no face drawn
-                    # for it, and a description written over by hand has none left.
-                    gstat.set(f"Face {nxt + 1} for {r['name']}: nothing in the description comes from the face "
-                              "draw, so it is unchanged. Generate paints somebody new either way.")
+                    # Nothing in the description matches the draw: it was written over by hand, or saved from an
+                    # older draw. Swapping in place is no longer possible, so ask before throwing the words away -
+                    # saying nothing here looked like the button doing nothing at all.
+                    if not after or not messagebox.askyesno(
+                            "Portrait Scout",
+                            f"The description for {r['name']} was edited by hand, so the face words cannot be "
+                            "swapped where they stand.\n\nWrite a fresh description from the new draw?\n\n"
+                            "Your edit is lost if you do.", parent=dlg):
+                        gstat.set(f"Face {nxt + 1} for {r['name']}: the description is your own, so it is left "
+                                  "alone. Reset starts over from the drawn one.")
+                        return
+                    desc_var.set(", ".join(after))
+                    gstat.set(f"Face {nxt + 1} for {r['name']}: a fresh description from the new draw.")
                     return
                 parts[at + 1:at + 1] = fresh                         # anything left over goes in beside it
                 desc_var.set(", ".join(c for c in parts if c))
@@ -8819,8 +9009,9 @@ def run_gui() -> None:
                           "starts over.")
             nf_ = ttk.Button(dbtn, text="Another face", width=13, command=new_face)
             nf_.pack(side="left", padx=(4, 0))
-            tooltip(nf_, "Draw this creature another face: its face, nose, hair and the rest are swapped where "
-                         "they stand. Anything typed by hand stays. Reset starts over.")
+            tooltip(nf_, "Draw this creature another face: its age, face, nose, ears, hair and beard are "
+                         "swapped where they stand, and anything typed by hand stays. On a description you have "
+                         "edited there is nothing to swap, so it asks before writing a fresh one.")
         prow0 = ttk.Frame(pickrow)                                   # what the description is built from
         prow0.pack(side="left")
         reset_btn.pack(side="left", padx=(6, 0))
@@ -8877,8 +9068,8 @@ def run_gui() -> None:
         class_v = tk.StringVar(value=str(saved.get("class") or last[2]))
         ages = pg.term_names(gs, "age_terms") or ["Adult"]           # type: ignore[attr-defined]
         looks = pg.term_names(gs, "look_terms") or ["Ordinary"]      # type: ignore[attr-defined]
-        def kept(v: object, vals: List[str]) -> str:                 # a choice since taken out of settings
-            return str(v) if str(v or "") in vals else vals[0]       # ("Noble" was a look once) starts over
+        def kept(v: object, vals: List[str]) -> str:                 # anything saved before is kept, in the
+            return str(v) if str(v or "").strip() else vals[0]       # list or typed in by hand
         moods = pg.term_names(gs, "mood_terms") or ["Neutral"]      # type: ignore[attr-defined]
         scars = pg.term_names(gs, "scar_terms") or ["None"]         # type: ignore[attr-defined]
         beards = pg.term_names(gs, "beard_terms") or ["By race"]   # type: ignore[attr-defined]
@@ -8912,6 +9103,9 @@ def run_gui() -> None:
                 #   (a beggar's bald head and bare chest) stays when only the scars or the age are changed
                 if race.lower() != str(r.get("race") or "").lower():  # a race picked by hand beats what the
                     row_["colors"] = {k_: v_ for k_, v_ in (r.get("colors") or {}).items() if k_ != "kind"}   # colors hint
+            row_["colors"] = dict(row_.get("colors") or {})
+            for slot_, word_ in color_words().items():               # Colors...: what was picked by hand beats
+                row_["colors"][slot_] = word_                        # the creature file, slot by slot
             desc_var.set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
 
         def pick_reset() -> None:
@@ -8934,6 +9128,82 @@ def run_gui() -> None:
                         sex_v.get().lower() != str(r.get("sex") or "").lower():
                     row_ = dict(r, race=race_v.get(), sex=sex_v.get())
                 desc_var.set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
+        COLORS = [("hair", "Hair color", "hair_color", " hair"), ("hair_style", "Hair", "hair", ""),
+                  ("skin", "Skin", "skin", " skin"), ("major", "Clothes", "cloth_color", "")]
+        #   slot in the creature's colors, what to call it, the list in vary_terms to offer, the noun the
+        #   generator expects on the end ("auburn" is no use to it; "auburn hair" is)
+        cpick: Dict[str, str] = {k_: str(v_) for k_, v_ in (saved.get("colors") or {}).items() if v_} \
+            if not generic else {k_: str(v_) for k_, v_ in (st.get("generic_colors") or {}).items() if v_}   # type: ignore[union-attr]
+
+        def color_words() -> Dict[str, str]:
+            """What was picked by hand, worded as the generator wants it."""
+            out_: Dict[str, str] = {}
+            for slot_, _lbl, _src, noun_ in COLORS:
+                v_ = str(cpick.get(slot_) or "").strip()
+                if not v_ or v_.lower() in ("auto", "none", ""):
+                    continue
+                out_[slot_] = v_ if (not noun_ or noun_.strip() in v_.lower()) else v_ + noun_
+            return out_
+
+        def colors_keep() -> None:
+            live = {k_: v_ for k_, v_ in cpick.items() if v_ and v_.lower() != "auto"}
+            if generic:
+                st["generic_colors"] = live
+            else:
+                notes.setdefault(key, {})["colors"] = live
+            save_settings(st)
+            pick_changed()
+
+        def colors_window() -> None:
+            """Hair, skin and clothes by hand. Auto leaves each one to the creature file, which is where they
+            come from otherwise."""
+            w_ = tk.Toplevel(dlg)
+            w_.title(f"Colors - {r.get('name') or 'portrait'}")
+            w_.transient(dlg)
+            esc_closes(w_)
+            f_ = ttk.Frame(w_, padding=12)
+            f_.pack(fill="both", expand=True)
+            vary_ = (gs.get("vary_terms") or {})
+            boxes: Dict[str, tk.StringVar] = {}
+            for i_, (slot_, lbl_, src_, _noun) in enumerate(COLORS):
+                pool_ = vary_.get(src_) or {}
+                vals_ = ["Auto"] + sorted(pool_, key=lambda x: -float(pool_[x] or 0))
+                ttk.Label(f_, text=lbl_ + ":").grid(row=i_, column=0, sticky="w", pady=3)
+                var_ = tk.StringVar(value=cpick.get(slot_) or "Auto")
+                boxes[slot_] = var_
+                cb2 = ttk.Combobox(f_, textvariable=var_, values=vals_, width=34)
+                cb2.grid(row=i_, column=1, sticky="ew", padx=6)
+
+                def took(_e: object = None, sl: str = slot_, v: tk.StringVar = var_) -> None:
+                    cpick[sl] = "" if v.get().strip().lower() in ("auto", "") else v.get().strip()
+                    colors_keep()
+                cb2.bind("<<ComboboxSelected>>", took)
+                cb2.bind("<Return>", took)
+                cb2.bind("<FocusOut>", took)
+
+                def roll(sl: str = slot_, v: tk.StringVar = var_, pl: dict = pool_) -> None:
+                    if not pl:
+                        return
+                    v.set(random.choices(list(pl), weights=[float(x or 1) for x in pl.values()])[0])
+                    cpick[sl] = v.get()
+                    colors_keep()
+                ttk.Button(f_, text="Random", width=8, command=roll).grid(row=i_, column=2)
+            f_.columnconfigure(1, weight=1)
+            ttk.Label(f_, text="Auto leaves it to the creature file. Type anything the list does not offer.",
+                      foreground="#666", wraplength=420).grid(row=len(COLORS), column=0, columnspan=3,
+                                                              sticky="w", pady=(8, 0))
+            br_ = ttk.Frame(f_)
+            br_.grid(row=len(COLORS) + 1, column=0, columnspan=3, sticky="e", pady=(10, 0))
+
+            def all_auto() -> None:
+                for sl_, v_ in boxes.items():
+                    v_.set("Auto")
+                    cpick[sl_] = ""
+                colors_keep()
+            ttk.Button(br_, text="All auto", command=all_auto).pack(side="left", padx=(0, 6))
+            ttk.Button(br_, text="Close", command=w_.destroy).pack(side="left")
+            center_on(w_, dlg)
+
         picks = [(race_v, race_vals, 11), (sex_v, ["Male", "Female"], 7), (class_v, class_vals, 10),
                  (age_v, ages, 10), (look_v, looks, 11), (beard_v, beards, 8), (scar_v, scars, 8), (grime_v, grimes, 8), (mood_v, moods, 8),
                  (cloth_v, cloths, 11)]
@@ -8949,22 +9219,25 @@ def run_gui() -> None:
                      id(mood_v): "Mood: the expression. Any lets Vary faces pick one per picture, mostly calm.",
                      id(cloth_v): "Outfit: what they wear. By role takes the role's own; pick one to dress a "
                                   "fighter in mail or a farmer in rags. The creature's colors go into it."}
-        typed = {id(race_v), id(class_v)} if generic else set()      # a cat is not in the list: type it in
-        for var_, vals_, w_ in picks:
-            free = id(var_) in typed
-            cb_ = ttk.Combobox(prow0, textvariable=var_, values=vals_, width=w_,
-                               state="normal" if free else "readonly")
+        for var_, vals_, w_ in picks:                                # all of them can be typed into: what the
+            vals2 = list(vals_)                                      # list does not offer is used as written
+            if id(var_) not in (id(race_v), id(sex_v), id(class_v)) and "None" not in vals2:
+                vals2.append("None")                                 # ... and None says nothing at all
+            cb_ = ttk.Combobox(prow0, textvariable=var_, values=vals2, width=w_)
             cb_.pack(side="left", padx=(0, 4))
-            cb_.bind("<<ComboboxSelected>>", pick_changed)
+            for ev_ in ("<<ComboboxSelected>>", "<Return>", "<FocusOut>"):
+                cb_.bind(ev_, pick_changed)
             if id(var_) in pick_tips:
-                tooltip(cb_, pick_tips[id(var_)])
-            if free:
-                cb_.bind("<Return>", pick_changed)
-                cb_.bind("<FocusOut>", pick_changed)
-        tooltip(prow0, ("Race and role can be typed, not only picked: \"cat\", \"owl\", \"wolf\". For an "
+                tooltip(cb_, pick_tips[id(var_)] + "  Type your own words in if the list has not got them; "
+                        "None leaves it unsaid.")
+        col_btn = ttk.Button(prow0, text="Colors...", width=9, command=colors_window)
+        col_btn.pack(side="left", padx=(4, 0))
+        tooltip(col_btn, "Hair color, hair style, skin color and the color of the clothes. Auto leaves each to "
+                         "the creature file, which is where they come from otherwise.")
+        tooltip(prow0, ("Any of them can be typed into, not only picked: \"cat\", \"owl\", \"wolf\". For an "
                         "animal take the Animal style as well, or it comes out as a person in "
                         "clothes. " if generic else "")
-                       + "Race, gender, role, age, face, mood and outfit. They "
+                       + "In order: Race, Gender, Role, Age, Look, Beard, Scars, Grime, Mood, Outfit. They "
                        + ("start from the creature's own file and nothing happens until you change one, which "
                           "rewrites the description. " if not generic else "")
                        + "Flux paints clean, young skin unless it is told otherwise, so \"Old\" and \"Weathered\" "
@@ -9134,7 +9407,7 @@ def run_gui() -> None:
             q = filedialog.askopenfilename(
                 parent=dlg, title=f"Picture for {r['name']}",
                 initialdir=os.path.dirname(props.get(key, "")) or str(folder) if folder.is_dir() else None,
-                filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tga *.tif *.tiff"), ("All files", "*.*")])
+                filetypes=[("Images", "*.png *.jpg *.jpeg *.jfif *.bmp *.gif *.webp *.tga *.tif *.tiff"), ("All files", "*.*")])
             if q:
                 take_image(q)
 
@@ -9878,7 +10151,7 @@ def run_gui() -> None:
             if not m_:                                               # (older cuts carry no zoom mark)
                 return ""
             base_ = os.path.join(os.path.dirname(prop_), os.path.basename(prop_)[:m_.start()])
-            for ext_ in (".png", ".jpg", ".jpeg", ".webp"):
+            for ext_ in (".png", ".jpg", ".jpeg", ".jfif", ".webp"):
                 if os.path.isfile(base_ + ext_):
                     return base_ + ext_
             return ""
@@ -10002,12 +10275,19 @@ def run_gui() -> None:
             q = Path(path)
             cut = next(len(x) for x in ("_ghost", "_touch", "_skin") if q.stem.endswith(x))
             back = next((str(x) for x in (q.with_name(q.stem[:-cut] + e) for e in
-                                          (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tga", ".gif", ".tif"))
+                                          (".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".webp", ".tga", ".gif", ".tif"))
                          if x.is_file()), "")
             if not back:
                 gstat.set("The plain picture is no longer there, so this one cannot go back.")
                 return
-            swap_candidate(path, back, str(q))
+            # Going back used to delete the worked-on copy whatever rested on it, so pressing Plain after
+            # proposing one threw away the very picture the proposal was cut from, and nothing could cut it again.
+            rests_ = {os.path.normcase(x) for x in (prop_source(), str(props.get(key) or "")) if x}
+            spare_ = os.path.normcase(str(q)) not in rests_
+            swap_candidate(path, back, str(q) if spare_ else "")
+            if not spare_:
+                gstat.set("Back to the plain picture. The worked-on one is kept, because the portrait proposed "
+                          "for this creature was cut from it - discard the proposal first to be rid of it.")
             gstat.set(f"{Path(back).name} — the plain picture.")
 
 
@@ -10120,7 +10400,9 @@ def run_gui() -> None:
             seed_txt = seed_var.get().strip()
             seed_ = int(seed_txt) if seed_txt.isdigit() else None
             init_was = str((notes.get(key) or {}).get("init") or "") if seed_ is not None else ""
-            notes[key] = {"desc": desc_var.get().strip(), "count": n, "age": age_v.get(), "look": look_v.get(),
+            notes[key] = {"colors": dict((notes.get(key) or {}).get("colors") or {}),   # kept: Colors... is
+                          #                                              not on this bar and is not re-read here
+                          "desc": desc_var.get().strip(), "count": n, "age": age_v.get(), "look": look_v.get(),
                           "mood": mood_v.get(), "outfit": cloth_v.get(),
                           "scars": scar_v.get(), "grime": grime_v.get(), "beard": beard_v.get(),
                           "whose": whose, "seed": seed_txt if seed_ is not None else "", "init": init_was}
@@ -10277,8 +10559,10 @@ def run_gui() -> None:
         emenu.add_command(label="Open the generator's own page...", command=lambda: webbrowser.open(eurl))
         #                                                              (what the Web UI button was)
         emenu.add_command(label="Setup...", command=setup_window)
-        emenu.add_command(label="Edit settings.json...",
+        emenu.add_command(label="Edit settings.json...   (your own changes)",
                           command=lambda: open_path(str(here_ / "generator" / "settings.json")))
+        emenu.add_command(label="Edit looks.json...   (the words, as shipped)",
+                          command=lambda: open_path(str(here_ / "generator" / "looks.json")))
         ebtn = ttk.Menubutton(erow2, text="Engine: checking... \u25be", menu=emenu, width=22)
         ebtn.pack(side="left")
         tooltip(ebtn, f"Start and stop the generator at {eurl} (Automatic1111 / Forge API), and open its own page. "
@@ -10920,11 +11204,13 @@ def run_gui() -> None:
         draw()
 
     def clear_prop(r: dict) -> None:
+        """Take the proposal off one creature. The picture stays on disk, back in the pool as a spare."""
         if props.pop(rowkey(r), None) is not None:
             persist_props()
             if gallery_now():
                 rebuild_keep_scroll()
             refresh_table_only()
+            status.set(f"{r['name']} has no proposed picture now. The picture itself is still in the pool.")
 
     def refresh_table_only() -> None:
         sel = tree.selection()
@@ -11450,44 +11736,18 @@ def run_gui() -> None:
         for w in pagebar.winfo_children():
             w.destroy()
 
+        def gal_turn(d: int, to: Optional[int] = None) -> None:
+            state["page"] = page + d if to is None else to
+            build_gallery(sorted_rows())
+            gcanvas.yview_moveto(0)
+
         def nav_bar(grid_row: Optional[int]) -> None:
             if npages <= 1:
                 return
-            if grid_row is None:
-                bar = pagebar
-            else:
-                bar = tk.Frame(ginner, bg=PANEL)
+            bar = pagebar if grid_row is None else tk.Frame(ginner, bg=PANEL)
+            if grid_row is not None:
                 bar.grid(row=grid_row, column=0, columnspan=per_row, pady=6)
-
-            bar.config(highlightthickness=2, highlightbackground="#8a8f98", highlightcolor="#8a8f98", padx=4, pady=2)
-
-            def go(d: int) -> None:
-                state["page"] = page + d
-                build_gallery(sorted_rows())
-                gcanvas.yview_moveto(0)
-            tk.Button(bar, text=f"< Previous {PAGE}", command=lambda: go(-1),
-                      state="normal" if page > 0 else "disabled").pack(side="left", padx=6)
-            def jump(_e: object = None, v: Optional[tk.StringVar] = None) -> None:
-                try:
-                    n = int((v.get() if v else "").strip()) - 1          # type: ignore[union-attr]
-                except ValueError:
-                    return
-                n = max(0, min(npages - 1, n))
-                if n != page:
-                    state["page"] = n
-                    build_gallery(sorted_rows())
-                    gcanvas.yview_moveto(0)
-            bg = bar.cget("bg")
-            tk.Label(bar, text="Page", bg=bg, fg="#555").pack(side="left", padx=(6, 2))
-            pv = tk.StringVar(value=str(page + 1))
-            pe = tk.Entry(bar, textvariable=pv, width=4, justify="center")
-            pe.pack(side="left")
-            pe.bind("<Return>", lambda e, v=pv: jump(e, v))
-            pe.bind("<KP_Enter>", lambda e, v=pv: jump(e, v))
-            tk.Label(bar, text=f"of {npages}  ({first + 1}-{min(first + PAGE, len(rows))} of {len(rows)})",
-                     bg=bg, fg="#555").pack(side="left", padx=(2, 6))
-            tk.Button(bar, text=f"Next {PAGE} >", command=lambda: go(1),
-                      state="normal" if page < npages - 1 else "disabled").pack(side="left", padx=6)
+            page_nav(bar, page, npages, PAGE, len(rows), gal_turn)
 
         nav_bar(None)
         shown_rows = rows[first:first + PAGE]
@@ -11609,6 +11869,9 @@ def run_gui() -> None:
                          font=("TkDefaultFont", 8, "bold")).pack()
             if sub:
                 tk.Label(card, text=sub, bg=CARD, fg="#666", wraplength=CARD_W - 30, justify="center").pack()
+            if len(r["cre_list"]) > 6:
+                tk.Label(card, text=f"{len(r['cre_list'])} creature files:", bg=CARD, fg="#666",
+                         font=("TkDefaultFont", 8)).pack()
             for cn in r["cre_list"][:6]:
                 cl = tk.Label(card, text=cn, bg=CARD, fg="#1a5fb4", cursor="hand2",
                               font=("TkDefaultFont", 8, "bold underline" if cn in r["cre_known"] else "underline"))
@@ -11616,6 +11879,9 @@ def run_gui() -> None:
                 cl._copy_label = True                                                      # type: ignore[attr-defined]
                 cl.bind("<Button-1>", lambda e, n=cn: copy_text(n))
                 cl.bind("<Double-Button-1>", lambda e: "break")
+            if len(r["cre_list"]) > 6:
+                tk.Label(card, text=f"...and {len(r['cre_list']) - 6} more", bg=CARD, fg="#666",
+                         font=("TkDefaultFont", 8)).pack()
             tk.Label(card, text="double-click: see lines", bg=CARD, fg="#aaa").pack(side="bottom")
             brow = tk.Frame(card, bg=CARD)
             brow.pack(side="bottom", pady=2)
@@ -11634,6 +11900,9 @@ def run_gui() -> None:
                 b2 = tk.Button(brow, text="x", font=("TkDefaultFont", 8), command=lambda rr=r: clear_prop(rr))
                 b2.pack(side="left", padx=2)
                 b2._copy_label = True                                                      # type: ignore[attr-defined]
+                tooltip(b2, f"Take the proposed picture off {r['name']}, leaving it with the portrait it has in "
+                            "the game. The picture itself is not deleted - it goes back to the pool as a spare, "
+                            "and only this creature loses it.")
 
         def bind_all_children(w: object, row: dict) -> None:
             if getattr(w, "_copy_label", False):
@@ -12090,6 +12359,11 @@ def run_gui() -> None:
             win.clipboard_append("\n".join(t for _sr, t in r["texts"]))
 
         ttk.Button(head, text="Copy all lines", command=copy_all).pack(side="right")
+        if len(r["cre_list"]) > 1 and len(set(r["dialogs"])) == 1:
+            ttk.Label(win, text=f"All {len(r['cre_list'])} creature files say this one conversation, so no line "
+                      "belongs to one of them rather than another - whichever of them is on the map speaks them "
+                      "all. Declone to give them portraits of their own.", foreground="#666", wraplength=720,
+                      padding=(8, 0)).pack(anchor="w")
         if r["cre_known"]:
             ttk.Label(win, text="Bold creature file(s) are the ones this mod itself ships or names; the others only share the "
                       "same dialog.", foreground="#666", wraplength=720, padding=(8, 0)).pack(anchor="w")
@@ -12215,6 +12489,12 @@ def run_gui() -> None:
         page_lbl.pack(side="left", padx=(2, 6))
         next_b = ttk.Button(nav, text="Next >", command=lambda: turn(1))
         next_b.pack(side="left")
+        whose: Dict[str, str] = {}                                   # dialog -> the creature file(s) that use it,
+        for p_ in (r.get("parts") or []):                            # so a line says who of several says it
+            for dn_ in set(p_.get("dialogs") or []):
+                for c_ in (p_.get("cre_list") or []):
+                    if c_ not in whose.setdefault(dn_, "").split(", "):
+                        whose[dn_] = f"{whose[dn_]}, {c_}" if whose[dn_] else c_
         view: Dict[str, object] = {"match": list(r["texts"]), "page": 0, "cards": [], "job": None}
 
         def make_card(sr: int, t: str) -> object:
@@ -12224,8 +12504,10 @@ def run_gui() -> None:
             top.pack(fill="x")
             from_dlg = (r.get("ref_of") or {}).get(sr, "")           # which dialog this line came out of, when
             many = len(set(r["dialogs"])) > 1                        # the creature has more than one
+            said_by = whose.get(from_dlg, "") if many else ""        # and which creature file says that one
             ttk.Label(top, text=(r["line_src"].get(sr, "") if r.get("line_src") else f"#{sr}")
                       + (f"   {from_dlg}" if many and from_dlg else "")
+                      + (f"   {said_by}" if said_by else "")
                       + (f"   {sounds[sr]}" if sr in sounds else ""), foreground="#888").pack(side="left")
             ttk.Button(top, text="Copy", width=6,
                        command=lambda tt=t, s=sr: (win.clipboard_clear(), win.clipboard_append(tt),
@@ -12345,7 +12627,16 @@ def run_gui() -> None:
         woke_set = set(woke)
         if woke:
             st.setdefault("declone", {})[res["mod"]] = now_split + woke   # type: ignore[index]
-        if moved or s_moved or k_moved or d_moved or a_moved or woke:
+        handed = 0                                                   # a bunch already taken apart: every creature
+        for b in bunches:                                            # of it keeps the picture the bunch had
+            bk = rowkey(b)
+            if bk in props and bk in set(now_split) | woke_set:
+                for p_ in b["parts"]:
+                    pk_ = rowkey(p_)
+                    if pk_ and pk_ not in props:
+                        props[pk_] = props[bk]
+                        handed += 1
+        if moved or s_moved or k_moved or d_moved or a_moved or woke or handed:
             st.setdefault("proposals", {})[res["mod"]] = dict(props)     # type: ignore[index]
             st.setdefault("ignored", {})[res["mod"]] = sorted(skip)      # type: ignore[index]
             st.setdefault("kept_faces", {})[res["mod"]] = dict(kept)     # type: ignore[index]

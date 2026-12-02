@@ -121,7 +121,15 @@ found, and under **Engine > Setup...**
 
 ## Changing the look
 
-Everything is in `settings.json` (written on first use):
+One file: **`looks.json`** - the prompt, the styles, and the words for every race, animation, role, outfit, face
+and age. It is data, not code, so it can be edited in any text editor, and nothing else has a say in it.
+
+`settings.json` beside it is for the engine only - its address, the picture size, the steps, where candidates are
+saved, the face bank. It used to carry a copy of the words as well, and a copy wins over `looks.json`, so an old
+copy would quietly keep its own wording forever. Words found there now are ignored and set aside once, into
+`PortraitScout\temp\settings.words-set-aside.json`, in case anything in them is worth lifting over by hand.
+
+`looks.json` opens from the Propose tab under **Engine > Edit...**. What is in it:
 
 - `styles` - the looks offered under **Style**, each a prompt (and optionally its own negative prompt). `{subject}`
   is the short description ("female elf"), `{character}` the full one plus your extra details. `style` names the
@@ -130,7 +138,9 @@ Everything is in `settings.json` (written on first use):
 - `portrait_bmp` - the game portrait that **Use this** makes: `width` and `height` (169 x 266, as the HPS
   portraits), `zoom` (how close the crop is; 1 = the whole picture) and `top` (where the crop starts, 0 = the
   very top). Size and zoom can also be changed in the window, which remembers them.
-- `race_terms`, `animation_terms` - how game data is worded ("half orc" -> "half-orc, pale green skin, muscular").
+- `race_terms`, `sprite_terms` - how game data is worded ("half orc" -> "half-orc, pale green skin, muscular";
+  the `IMP` animation -> "an oversized head on a spindly neck, huge pointed ears"). `race_picks` draws one
+  creature's own face, so two dwarves are two dwarves.
 - `candidates` - how many pictures per press (you can change it in the window too).
 
 ## Less video memory
@@ -175,5 +185,6 @@ Automatic1111 install you already have, SD.Next, a copy on another machine on yo
 - `portrait_generator.py` - description, prompt and the engine client (standard library only).
 - `start_engine.bat` - starts the older Forge (`engine\`) with its API on, without opening its page.
 - `start_engine_neo.bat` - the same for Forge Neo (`engine-neo\`), which also reads the old engine's models.
-- `settings.json` - your settings. `engine.log` - what the engine printed the last time it was started.
+- `looks.json` - the words and styles: the whole art direction. `settings.json` - the engine and your folders.
+- `engine.log` - what the engine printed the last time it was started.
 - Candidates are saved in `PortraitScout\generated\<mod>\`.

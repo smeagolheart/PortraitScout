@@ -9,8 +9,9 @@ It is separate from Portrait Scout on purpose. Portrait Scout only calls:
     build_prompt(settings, subject, character, extra) -> (prompt, negative prompt)
     Engine(settings).generate(prompt, negative, count, on_image)       -> PNG images
 
-Everything about the LOOK (prompt template, negative prompt, model, LoRA, sampler, size) is in settings.json next
-to this file - edit that, not the code. The engine is anything that speaks the Automatic1111 / Forge web API
+Everything about the LOOK - the prompt template, the styles, and the words for every race, animation, role and
+face - is data, in looks.json next to this file; settings.json is your own changes, read over the top of it. Edit
+those, not the code. The engine is anything that speaks the Automatic1111 / Forge web API
 (POST /sdapi/v1/txt2img). By default that is Portrait Scout's own copy of Forge in ../engine, started in the
 background by start_engine.bat; point "url" at another server to use your own instead.
 
@@ -36,154 +37,26 @@ from typing import Callable, List, Optional, Tuple
 
 HERE = Path(__file__).resolve().parent
 SETTINGS_FILE = HERE / "settings.json"
+LOOKS_FILE = HERE / "looks.json"
+
+
+def _load_looks() -> dict:
+    """The look of the portraits as Portrait Scout ships it - the prompt, the styles, and the words for every
+    race, animation, role, outfit, face and age. It lives in looks.json rather than in this file: the code runs
+    the generator, the data says what the pictures should look like. settings.json is read over the top of it,
+    key by key, so anything settings.json does not mention comes from here."""
+    try:
+        return json.loads(LOOKS_FILE.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise RuntimeError(f"generator/looks.json is missing or cannot be read: {e}") from e
+    except ValueError as e:
+        raise RuntimeError(f"generator/looks.json is not valid JSON: {e}") from e
+
 
 DEFAULTS: dict = {
-    "_about": "Portrait generator settings. No image generator and no models come with Portrait Scout: this file says "
-              "which one to talk to (engine) and what to ask it for (styles, payload). {subject} = short description "
-              "(e.g. 'female elf'); {character} = the full description plus your extra details. Change the look here; "
-              "the code never needs editing.",
-    "prompt": "(massive head framing:1.6), (head fills 70 percent of frame:1.7), macro face framing, (tight zoom:1.5), "
-              "(textured single color warm solid backdrop:1.2), weathered appearance, matte finish, cool directional "
-              "lighting, head and shoulders, digital painting, D&D character portrait, front view portrait, centered "
-              "framing, head and shoulders, fantasy digital illustration, stylized digital painting, semi-realistic "
-              "character art, smooth shading, vibrant colors, detailed eyes, dramatic cinematic rim lighting, shallow "
-              "depth of field, crisp focus, artstation trending, {subject}, <lora:Baldurs_Gate_Portrait_Flux:.55>, "
-              "A detailed digital fantasy character portrait, dappled sunlight, rich vibrant colors, detailed skin "
-              "texture and pores, set against {background}. Clean digital painting "
-              "style, crisp facial details, dramatic rim lighting, {character}",
-    "negative_prompt": "(monochrome skin:1.4), (sepia skin:1.4), (brown skin tint:1.3), (black background:1.4), "
-                       "(dark black backdrop:1.4), (glossy:1.5), (digital art:1.4), (smooth skin:1.4), (3d render:1.5), "
-                       "(photograph:1.5), (picture frame:1.6), (border:1.6), (framed picture:1.6), (torso:1.6), "
-                       "(abs:1.5), (belt:1.5), (chest armor:1.6), (waist up:1.5), (medium shot:1.5), (bust shot:1.4), "
-                       "bare chest, bare shoulders, nude, wide shot, zoomed out, distant shot, far away, anime, "
-                       "modern clothes, shiny, eyeglasses, signature",
-    "background": "a softly blurred, out-of-focus painterly wash of {random} with soft bokeh highlights",
-    "_background": "What is behind the head. The prompts put it in at {background}, so one change covers every "
-                   "look; a style can also carry a 'background' of its own. {random} here is replaced by one of "
-                   "background_palettes, picked fresh for each picture.",
-    "background_palettes": [
-        "muted warm brown and terracotta",
-        "pale cream and soft tan",
-        "dull ochre and soft gray-brown",
-        "faded red-brown and deep umber",
-        "smoky gold and warm brown",
-        "dusty olive and warm gray",
-        "deep green-gray and dull ochre",
-        "muted teal and warm shadow",
-        "desaturated slate blue and pale gray",
-        "muted indigo and bone white",
-        "dull rust red and dark umber",
-        "deep moss green and weak amber",
-    ],
-    "_background_palettes": "Color schemes for the background, used wherever the background text says {random}. "
-                            "One is picked at random per picture so a few thousand portraits do not all sit "
-                            "against the same wash. All of them are deliberately muted and weighted towards earth "
-                            "colors, the way the game's own portraits are - a bright background pulls the eye "
-                            "off the face. Add or remove freely; take {random} out of the background text to go "
-                            "back to one fixed scheme.",
-    "style": "Klein painterly",
-    "styles": {
-        "_about": "Named looks to choose from in the Generate window. Each has its own 'prompt' (and optionally "
-                  "'negative_prompt'); 'Current look' is the prompt above. Add your own here.",
-        "Klein winter": {
-            "_about": "Klein painterly, dressed for Icewind Dale: fur-lined wool and leather, frost-bitten "
-                      "skin, the thin cold light of the north. For restyling the old Icewind Dale portraits, "
-                      "where a townsman in a jerkin should look like one who lives in a blizzard. The "
-                      "clothing the creature's own file asks for still comes first - this adds the cold to "
-                      "it. It says nothing about hair, skin or lips: a style is painted on every creature, "
-                      "and a spectre has no chapped lips. Light, paint and weather belong in a style; a body "
-                      "belongs in the description - the winter clothing moved to outfit_cold, which lands "
-                      "only on a creature that wears something. The weather stays out of the way: the air is said to be "
-                      "still and clear, and no color scheme of this style's ten has weather in it: a good "
-                      "half of these people are spoken to indoors. It says brows, not "
-                      "beard: a style is painted on every creature, so \"frost in the hair and beard\" put "
-                      "one on the women too. It names no hood for the same reason - \"a fur-lined hood or a "
-                      "thick fur collar\" put a fur hood on every head in the game. Hoods come from the "
-                      "creature's own sprite and from cloth_detail, about one picture in twenty-five.",
-            "zoom": 1.0,
-            "background": "a softly blurred, out-of-focus painterly wash of {random} with soft bokeh "
-                          "highlights",                    # as the other looks, over this style's own palette
-            "background_palettes": [                       # cold instead of the shared warm earth, and no
-                "pale blue-gray and bone white",           # weather in any of them: half of Icewind Dale is
-                "cold slate blue and pale stone",          # spoken to indoors, where snow has no business
-                "overcast gray-white and faint blue",
-                "icy pale teal and weathered gray",
-                "dim blue dusk and deep shadow",
-                "muted gray-green and frosted white",
-                "pale birch gray and washed blue",
-                "warm lamplight against a cold gray wash",
-                "smoky lamplight and dark timber",
-                "firelight on rough gray stone",
-            ],
-            "prompt": "A character from a cold northern medieval fantasy world. stylized digital art, head "
-                      "and shoulders, large head focus, close up depth of field, rich vibrant colors, "
-                      "detailed eyes, detailed skin texture and pores, crisp facial details, artstation "
-                      "trending, weathered appearance, the air around them still and clear, out-of-focus "
-                      "painterly background: {background}, thin cold directional light, faint indistinct "
-                      "shadows, fantasy oil painting style, facial wrinkles and detail, {character}",
-        },
-        "Klein painterly": {
-            "_about": "Written for Forge Neo with FLUX.2 Klein 9B (4 steps, CFG 1), and carrying no LoRA on "
-                      "purpose: the painterly LoRA has a face baked into it, so every seed paints the same "
-                      "person. Klein paints nearly the same face for the same words whatever the seed anyway, "
-                      "which is what Vary faces and the face bank are for.",
-            "zoom": 1.0,
-            "background": "softly blurred painterly background with warm {random} earthy blue green tone "
-                          "muted backdrop",
-            "prompt": "A character from a medieval fantasy world. stylized "
-                      "digital art, head and shoulders, large head focus, close up depth of field, rich "
-                      "vibrant colors, detailed eyes, detailed skin texture and pores, crisp facial details, "
-                      "artstation trending, weathered appearance, out-of-focus painterly background: "
-                      "{background}, subtle chiaroscuro lighting, faint indistinct shadows, fantasy oil "
-                      "painting style, facial wrinkles and detail, {character}",
-        },
-        "Thing (no person)": {
-            "_about": "For what is not alive and not a person: a golem, an elemental, an animated suit of "
-                      "plate, a statue, a talking keg, a portal. The people styles dress a creature in wool "
-                      "and give it skin, which an empty suit of armor has no use for. Chosen by itself for "
-                      "those creatures, as the animal style is for animals.",
-            "zoom": 1.0,
-            "negative_prompt": "(picture frame:1.6), (border:1.6), (framed picture:1.6), (photograph:1.5), "
-                               "(3d render:1.5), person, human face, hands, clothing",
-            "prompt": "An oil painting of {character} and nothing else: the thing itself, centered and "
-                      "filling the frame, painted from life, no face and no person anywhere in it. Painted "
-                      "in thick matte oils: broken color, visible brush edges, dry-brush texture. "
-                      "<lora:chargen_oil_painting_v2:.4> Behind it, {background}, kept plain.",
-        },
-        "Animal (no person)": {
-            "_about": "For a portrait of an actual animal - a cat, a dog, a horse - rather than a person. The "
-                      "other looks ask for a character portrait, and at full portrait size (taller than wide) "
-                      "the oil-painting LoRA and its trigger word fill the body below the head with a "
-                      "character's clothes, so a cat came out as a cat-headed person. This one leaves the "
-                      "trigger word out, keeps the LoRA light (.4) for the brushwork only, and says up front "
-                      "that it is a real animal with its own body down to the bottom edge. Flux at cfg 1 "
-                      "ignores the negative prompt, so the positive prompt has to do all of it.",
-            "zoom": 1.0,
-            "negative_prompt": "(picture frame:1.6), (border:1.6), (framed picture:1.6), (photograph:1.5), "
-                               "(3d render:1.5), anthropomorphic, humanoid, clothing, armor, human face, hands",
-            "prompt": "An oil painting of a real animal and nothing else: {character}. Close-up of its head "
-                      "and shoulders, as a naturalist would paint it from life - its natural animal body, fur, "
-                      "feathers or scales as that creature has them, down to the bottom edge, animal eyes "
-                      "looking at the viewer. Painted in thick "
-                      "matte oils: broken color, visible brush edges, dry-brush texture. "
-                      "<lora:chargen_oil_painting_v2:.4> Behind the head, {background}, kept off the face.",
-        },
-        "BG2 oil painting": {
-            "_about": "The best Flux result worked out against the HPS portraits. Short on purpose: Flux weights "
-                      "the opening of a prompt hardest, so the character and the clothing come first and the "
-                      "painting instructions after. The lighting sentence that older styles carried ('warm light "
-                      "from one side') is left out - it was what put the sheen back on the forehead. Wants "
-                      "distilled_cfg_scale about 1.6; above 2 the skin goes glossy. Needs "
-                      "chargen_oil_painting_v2.safetensors in models/Lora.",
-            "zoom": 1.0,
-            "prompt": "in the style of chargen_oil_painting, extreme close-up face portrait of {character}. "
-                      "Painted in thick matte oils: broken color, visible brush edges, dry-brush texture, no "
-                      "blending, no smooth skin, no sheen. The head fills most of the frame, cropped at the chest, "
-                      "chin level, eyes on the viewer, shoulders and collar fully clothed. "
-                      "<lora:chargen_oil_painting_v2:.85> Behind the head, {background}, kept off the face.",
-        },
-    },
-    "monster_edits": {"_about": "The second pass for monsters started from the face bank: what each is made into, in words. {skin}: the creature's own skin color, when its file has one.", "half-ogre": "a coarse brutish half-ogre: a much heavier jutting brow, small deep-set eyes, a thicker, wider jaw with two big tusks jutting up over the lip, a broad flat nose, rough thick {skin}", "orc": "a brutish orc: {skin}, a heavy jutting brow, small eyes, a broad flat pig-like nose, a heavy jaw with two big tusks jutting up over the lip, pointed ears", "orog": "a brutish orog: {skin}, an enormous long jaw with two big tusks, a heavy jutting brow", "hobgoblin": "a brutish hobgoblin: {skin}, large pointed ears, a heavy brow, a broad flat nose, a wide mouth of small yellowed fangs", "goblin": "a scrawny goblin: {skin}, very large pointed ears, a long sharp nose, small mean eyes, a wide mouth of small sharp teeth", "xvart": "a small wiry xvart: {skin}, large pointed ears, bright orange eyes, a wide mouth of small sharp teeth", "gnoll": "", "troll": "", "githyanki": "a gaunt githyanki: {skin}, a hard, hollow-cheeked face, small swept-back pointed ears"},
+    "_about": "How Portrait Scout talks to an image generator, and where it puts what it makes. The LOOK of the "
+              "portraits - the prompt, the styles and every word for races, animations, roles and faces - is not "
+              "here: it is data, in looks.json beside this file. settings.json is read over the top of both.",
     "face_bank": {
         "_about": "Start from: a picture starts from a real face (img2img) so that faces differ - the model paints "
                   "nearly one face per description whatever the seed. folder = where the faces are, beside "
@@ -196,7 +69,7 @@ DEFAULTS: dict = {
                   "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
                   "human face holds a dwarf's to human proportions and shaves his beard.",
         "monster": {"strength": 0.74, "steps": 8, "blur": 0, "hulk_strength": 0.85, "edit": 0.85},
-        "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"],
+        "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"], "body_wide": 1.18,
         "beard_edit": {"strength": 1.0, "steps": 4},
         "_beard_edit": "A long beard on a bank face is painted on afterwards, as Change it does: painted over the "
                        "photo's chin first, only its eyes were left and every dwarf came out one face. off: true "
@@ -233,26 +106,6 @@ DEFAULTS: dict = {
                  "RAM). Used from the engine's next start.",
         "image_timeout_seconds": 900,
     },
-    "bare_races": ["sahuagin", "troll", "lizard man", "gnoll", "kobold"],
-    "_bare_races": "Creatures whose sprite wears nothing a portrait would show. The class in a creature file "
-                   "says only which animation was borrowed, so 'fighter, worn armor' on one of these dresses a "
-                   "beast as a soldier and pulls the picture toward a man in armor. Their race term says what "
-                   "they wear, if anything. Races not listed here keep the class and clothing.",
-    "face_detail": "off",
-    "_face_detail": "How much of a made-up face to describe. full: shape, nose, hair and sometimes a mark, as "
-                    "before. light: hair only - the engine paints its own nose whatever is asked for, so the "
-                    "rest is words it ignores and tokens that dilute what it does read. off: nothing. Two "
-                    "creatures still look different either way: the face is drawn from the creature's own seed, "
-                    "not from these words.",
-    "use_creature_colors": True,
-    "_use_creature_colors": "The creature file says what color its sprite's clothes, hair and skin are. true: "
-                             "those words go into the description, so the portrait matches the figure walking "
-                             "around. false: leave them out and let the look decide.",
-    "ghost_fade": 0.55,
-    "_ghost_fade": "How far a ghostly creature is faded into its own background once the picture is made, from 0 "
-                   "(not at all) to 1.5. Past 1 the dissolve starts higher up the face and the mist thickens. The engine will not paint a see-through person whatever the description "
-                   "says, so the picture is faded afterwards: solid at the brow, gone by the bottom, with the "
-                   "eyes left burning. Switched on by itself for spectres, ghosts and wraiths.",
     "output_folder": "generated",
     "portrait_bmp": {
         "_about": "Size of the .bmp made when you press 'Use this' (the picture is cropped to this shape from the "
@@ -263,460 +116,10 @@ DEFAULTS: dict = {
                  "which matches the framing of the HPS portraits). top = where the crop starts, as a fraction of the picture's height "
                  "(0 = very top). The crop is centered left to right.",
     },
-    "age_terms": {
-        "_about": "Offered as 'Age' in the Generate window; the text goes into the description.",
-        "Child": "child", "Young": "young", "Adult": "", "Middle-aged": "middle-aged",
-        "Old": "old, lined face, gray hair", "Ancient": "very old, deeply wrinkled, thin white hair",
-    },
-    "look_terms": {
-        "_about": "Offered as 'Look' in the Propose tab: the state of the face only (the expression is Mood, "
-                  "the clothes are Outfit). It goes right after the race. Flux paints clean skin unless it is told otherwise, so these are worth using - and the "
-                  "blemishes have to be named one by one, because 'weathered' on its own is not enough.",
-        "Ordinary": "",
-        "Weathered": "a deeply lined weather-beaten face, furrowed brow and heavy crow's feet, sun-darkened "
-                     "uneven skin with visible pores and broken veins across the nose and cheeks, gray-flecked "
-                     "stubble, shadowed eye sockets, dry chapped lips",
-        "Blotchy and freckled": "blotchy ruddy skin heavily freckled across the nose and cheeks, patches of red "
-                                "and sallow color, flaking dry skin, pitted pores, uneven stubble, yellowed "
-                                "crooked teeth",
-        "Sickly": "pale, gaunt and unwell, gray blotchy skin, dark rings under the eyes",
-        "Well-kept": "a clean, well-kept face, neatly groomed",
-    },
-    "scar_terms": {
-        "_about": "Offered as 'Scars' in the Propose tab, from none to fresh wounds. scar_default is used when "
-                  "nothing is picked (a creature's own description, the gallery's Generate). Klein paints the "
-                  "words as written, so each step names a little more.",
-        "None": "",
-        "Few": "a thin pale healed scar on one cheek",
-        "Scarred": "a pale healed scar across the brow and cheek",
-        "Heavy": "a heavily scarred face, many pale healed scars across the cheeks, brow and lips",
-        "Wounded": "fresh bleeding cuts across the face, a split lip, dried blood on the cheek",
-    },
-    "scar_default": "Few",
-    "grime_default": "Clean",
-    "_grime_default": "Used when no Grime is picked, like scar_default for Scars. Both can be set in Setup.",
-    "grime_terms": {
-        "_about": "Offered as 'Grime' in the Propose tab: how dirty the face is.",
-        "Clean": "",
-        "Smudged": "a faint smudge of dirt on one cheek",
-        "Dirty": "a dirty face, smudges of dirt and dust on the cheeks and brow",
-        "Filthy": "a filthy face smeared with soot and grime, streaked with sweat",
-    },
-    "edit_terms": {
-        "_about": "Right-click a picture > Change expression / Change it...: the picture is repainted from itself in "
-                  "edit mode (the model keeps the person and changes only what it is told). keep = what is said "
-                  "after the change; expressions = the list offered, name: words.",
-        "keep": "Keep everything else exactly the same: the same person, pose, lighting, background and painting "
-                "style.",
-        "expressions": {"Neutral": "a calm, neutral expression", "Smiling": "a warm smile", "Friendly": "a friendly, open look, the eyes kind and the mouth relaxed", "Suspicious": "a suspicious, narrow-eyed look", "Afraid": "a frightened look, wide eyes", "Proud": "a proud, chin-up look", "Stern": "a stern, hard look", "Sad": "a sad, downcast look", "Anxious": "an anxious, worried look with a furrowed brow", "Tired": "a tired, weary look", "Smug": "a smug, sly half-smile", "Surprised": "a surprised look, raised eyebrows", "Angry": "an angry scowl"},
-    },
-    "mood_terms": {
-        "_about": "Offered as 'Mood' in the Propose tab: the expression. Any says nothing, and then Vary "
-                  "faces picks one for each picture, mostly calm ones (vary_terms expression).",
-        "Any": "",
-        "Neutral": "a calm, neutral expression",
-        "Stern": "a stern, hard expression",
-        "Friendly": "a warm, friendly expression, smiling eyes",
-        "Sad": "a tired, downcast expression",
-        "Angry": "an angry, scowling expression, bared teeth",
-        "Fierce": "a furious snarl, bared teeth",
-    },
-    "beard_terms": {"By race": "", "None": "a smooth, clean-shaven chin and upper lip", "Stubble": "stubble", "Short": "a short beard", "Full": "a full beard", "Long": "a long beard", "Braided": "a braided beard"},
-    "_beard_terms": "Offered as 'Beard' in the Propose tab, for men. By race: what race_picks gives the race (a dwarf "
-                    "his own beard), else nothing said. None names a smooth chin and lip rather than 'no beard': "
-                    "naming a beard, even to deny it, paints one.",
-    "role_terms": {
-        "_about": "Offered as 'Role' in the Propose tab, one for each kind of person the games have a sprite for. "
-                  "who: the words for the person. outfit: one of outfit_terms, what they wear unless Outfit says "
-                  "otherwise. also: other words in an animation name that mean this role. The first role word in "
-                  "the animation name wins, so 'Harlot Fighter' and 'Peasant Woman Fighter' are not fighters.",
-        "Fighter": {"who": "fighter", "outfit": "Padded armor"},
-        "Cleric": {"who": "cleric", "outfit": "Vestments", "also": ["priest"]},
-        "Mage": {"who": "mage", "outfit": "Robes", "also": ["wizard", "sorcerer"]},
-        "Thief": {"who": "rogue", "outfit": "Leather", "also": ["rogue"]},
-        "Monk": {"who": "monk", "outfit": "Robes"},
-        "Soldier": {"who": "soldier", "outfit": "Mail", "also": ["guard"]},
-        "Noble": {"who": "noble", "outfit": "Fine", "also": ["nobleman", "noblewoman", "aristocrat"]},
-        "Peasant": {"who": "peasant", "outfit": "Peasant", "also": ["commoner", "farmer", "laborer"]},
-        "Beggar": {"who": "beggar, thin and underfed", "outfit": "Rags", "also": ["slave", "poor"]},
-        "Sailor": {"who": "sailor, salt-weathered", "outfit": "Plain", "also": ["pirate"]},
-        "Courtesan": {"who": "courtesan", "outfit": "Fine", "also": ["harlot"]},
-    },
-    "outfit_terms": {
-        "_about": "Offered as 'Outfit' in the Propose tab: what the character wears. 'By role' takes the role's "
-                  "own. {color} is the creature's main clothes color and {trim} 'with red trim' when it has a "
-                  "second one; both drop out when the file gives none. A value can be {\"male\": ..., "
-                  "\"female\": ...}. Name the garment - a tunic, a gambeson, a gown: plain 'clothes' in a "
-                  "color is painted as a modern shirt.",
-        "By role": "",
-        "Rags": "torn, patched {color} rags",
-        "Plain": {"male": "a plain faded {color} wool tunic{trim}", "female": "a plain faded {color} wool kirtle{trim}"},
-        "Peasant": {"male": "a coarse homespun {color} wool tunic", "female": "a coarse homespun {color} wool kirtle"},
-        "Fine": {"male": "a rich embroidered {color} velvet doublet{trim}",
-                 "female": "a rich embroidered {color} velvet gown{trim}"},
-        "Robes": "a high-collared {color} robe{trim}",
-        "Vestments": "{color} priestly vestments{trim}",
-        "Leather": "a fitted jerkin of supple {color} leather, laced at the front",
-        "Padded armor": "a worn {color} padded gambeson",
-        "Mail": "a mail shirt under a {color} tabard",
-        "Plate armor": "plate armor over a {color} surcoat",
-    },
-    "sprite_terms": {
-        "_about": "Animations that show a body or gear of their own, so the portrait matches the figure walking "
-                  "around. Matched on the words of the animation name ('Static Fat Man' is a Fat Man; the longest "
-                  "match wins, so an Ogre Mage is not an Ogre). text: what the sprite shows. front: true puts it "
-                  "before the race ('very fat ... male human') - a body said late is painted ordinary. bald: "
-                  "the sprite has no hair, whatever the creature file says. Hoods and headscarves belong here, "
-                  "on the sprites that wear them, not in an outfit - not every peasant wears one. outfit: what it wears - an "
-                  "outfit_terms name, or \"\" for nothing past the text (a beast in its own hide and helmet). "
-                  "Left out, the role decides as usual. Never name a beard to say there is none: it paints one.",
-        "Fat Man": {"text": "very fat, bald, clean-shaven: a huge, round, fleshy face, wider than it is long, fat cheeks and jowls, a double chin, a thick neck, a smooth shaven head, a smooth bare chin and upper lip", "front": True, "bald": True, "outfit": "Plain"},
-        "Fat Woman": {"text": "very fat, heavy-set: a broad, round, fleshy face, plump cheeks, a double chin, a "
-                              "thick neck", "front": True, "outfit": "Plain"},
-        "Peasant Woman": {"text": "a plain headscarf"},
-        # Icewind Dale's own: five barbarian animations (warrior tan and brown, shaman with hammer, staff or
-        # club, and Wylfdene's). The sprite walks about in furs, so the portrait should wear them too.
-        # One animation serves a whole family: IMP is every mephit, imp and quasit (124 creatures here), and
-        # DJINNI covers DJINNI_LEGS, whose smoke-tail is below the shoulders anyway. The race word that comes
-        # with it (dust mephit, ice mephit) colors the face in; this says what shape it is.
-        # Short on purpose: race_terms already says what a djinni or a mephit is ("a towering blue-skinned
-        # spirit of the air..."), so these add only what the sprite wears and the race words leave out.
-        "Djinni": {"text": "blue skin, white eyes with no pupils, a silk turban, a heavy gold torc and "
-                           "earrings, a bare muscular chest", "outfit": ""},
-        "Efreeti": {"text": "dark red skin, small black horns, eyes like live coals, a flame-colored silk "
-                            "turban, brass arm rings, heat shimmering off the skin", "outfit": ""},
-        "Imp": {"text": "an oversized head, huge pointed ears, a wide toothy grin", "outfit": ""},
-        "Bird": {"text": "a bird, feathers and a beak, an animal and not a person", "front": True, "outfit": ""},
-        "Deer": {"text": "a deer", "front": True, "outfit": ""},
-        "Wolf": {"text": "a wolf", "front": True, "outfit": ""},
-        "Bear": {"text": "a bear", "front": True, "outfit": ""},
-        "Doom Guard": {"text": "an empty suit of animated plate armor, not a person: a dented steel helm with nothing inside it, a dark empty visor with two points of cold light where the eyes would be, pitted steel pauldrons", "front": True, "outfit": ""},
-        "Elemental Fire": {"text": "made of living flame, a roaring fire in the shape of a head, white-hot eyes", "outfit": ""},
-        "Elemental Earth": {"text": "made of broken rock and packed earth, a boulder of a head, eyes like dull gemstones", "outfit": ""},
-        "Elemental Air": {"text": "made of whirling wind and cloud, a face half-formed out of the vortex, pale lightning for eyes", "outfit": ""},
-        "Elemental Water": {"text": "made of moving water, a head of clear green water holding its shape, eyes like deep pools", "outfit": ""},
-        "Giant": {"text": "a horned iron helm and a thick braided beard", "outfit": ""},
-        "Giant Frost": {"text": "pale blue-white skin, a frost-rimed braided blond beard, a horned iron helm, ice in the brows", "outfit": ""},
-        "Fomorian Giant": {"text": "a misshapen giant: one side of the face drooping and lumpen, mismatched eyes, a heavy lopsided jaw, a battered iron cap", "outfit": ""},
-        "Cyclops": {"text": "a single great eye in the middle of the brow, no other eyes at all, a heavy jaw, a leather cap over coarse hair", "front": True, "outfit": ""},
-        "Giant Fire": {"text": "coal-black skin and flame-red hair and beard, soot-smeared, a bronze helm", "outfit": ""},
-        "Giant Verbeeg": {"text": "a lanky long-limbed giant, a long horse-like face, a heavy jutting jaw, lank black hair", "outfit": ""},
-        "Belhifet": {"text": "a towering devil, not a person: deep red hide, a goat-like horned head with a long jaw of fangs, burning yellow eyes, black horns curling back", "front": True, "outfit": ""},
-        # Poquelin is Belhifet wearing a man's shape: the creature file says DEMONIC, the sprite says
-        # otherwise, and the sprite is what the player meets until the reveal.
-        "Belhifet Priest": {"text": "a severe lined face, nothing fiendish about him", "race": "human",
-                            "outfit": "Robes"},
-        "Deva": {"text": "a celestial being, not a person of flesh: radiant golden skin, a serene ageless face, eyes of pure light, white-feathered wings behind the shoulders", "front": True, "outfit": ""},
-        "Worg": {"text": "a great wolf, bigger than a man, coarse black fur, yellow eyes", "front": True, "outfit": ""},
-        # one line a color: the race says it is a dragon, the animation says which one
-        "Dragon White": {"text": "scales of dirty white and pale blue, rimed with frost, ice-blue eyes", "outfit": ""},
-        "Dragon Red": {"text": "deep crimson scales, horns swept back, eyes like smoldering coals", "outfit": ""},
-        "Dragon Black": {"text": "oily black scales, a long horned frill, green-yellow eyes", "outfit": ""},
-        "Dragon Blue": {"text": "deep blue scales, a single great horn, crackling pale eyes", "outfit": ""},
-        "Dragon Green": {"text": "mottled green scales, a heavy crested brow, amber eyes", "outfit": ""},
-        "Dragon Silver": {"text": "bright silver scales, a smooth sweeping crest, clear blue eyes", "outfit": ""},
-        "Dragon Brown": {"text": "dull brown scales, a blunt heavy snout, dark amber eyes", "outfit": ""},
-        "Dragon Purple": {"text": "deep violet scales, a long spined crest, cold pale eyes", "outfit": ""},
-        "Barbarian": {"text": "a northern tribesman of the Ten Towns dressed in heavy furs and hide, a thick "
-                              "fur mantle over the shoulders, a wind-burned weathered face", "outfit": ""},
-        "Barbarian Shaman": {"text": "a northern tribal shaman in heavy furs and hide, a thick fur mantle over "
-                                     "the shoulders, bone and feather charms hung at the throat, faded tribal "
-                                     "paint across the face, a wind-burned weathered face", "outfit": ""},
-        "Thief": {"text": "a deep hood pulled up over the head"},
-        "Harlot Woman": {"text": "her hair pulled up into a high ponytail, a medieval off-the-shoulder linen chemise with a front-laced bodice over it, the shoulders bare", "outfit": ""},
-        "Orog": {"text": "a grotesquely long horse-like face twice as long as a man's with a huge long jaw, one pair of huge long pointed ears set high on the sides of the skull and sweeping straight upward, their tips rising well above the crown of the bald head, dull reddish-orange skin, heavy black spiked iron shoulder plates over a dark leather harness", "bald": True, "outfit": ""},
-        "Kobold Xvart": {"text": "a sleeveless brown leather jerkin, bare blue arms", "race": "xvart", "outfit": ""},
-        "Noble Woman": {"text": "a noblewoman's tall stiff embroidered cloth headdress rising into two soft pointed peaks above her forehead, a fifteenth-century lady's escoffion of padded fabric with a sheer veil, her long hair hanging down behind it, a wide collar over the shoulders, the headdress and the collar both the color of the gown's trim"},
-        "Noble Man": {"text": "a wide floppy velvet cap, a Renaissance beret worn tilted to one side, with a long curling plume feather pinned to it"},
-        "Beggar Man": {"text": "bald, with a straggly unkempt beard, gaunt and bare-chested: no shirt, bony bare shoulders and chest", "bald": True, "outfit": ""},
-        "Boy": {"text": "", "child": True, "race": "human"},
-        "Girl": {"text": "", "child": True, "race": "human"},
-        "Ogre": {"text": "a small head sunk low between massive hunched shoulders, an enormous fat and muscular body filling the frame, a bare, hairless bald head, a crude sleeveless brown leather vest over a bare chest", "bald": True, "skin_colors": True, "outfit": ""},
-        "Ogre Mage": {"text": "a small head sunk low between massive hunched shoulders, an enormous fat and muscular body filling the frame, a bald head with two short curved horns on the brow and a tied high ponytail behind the head, layered robes with padded shoulder pieces", "bald": True, "skin_colors": True, "outfit": ""},
-        "Half Ogre": {"text": "wearing a battered horned iron helmet", "outfit": "", "skin_colors": True},
-        "Ogrillon": {"text": "", "outfit": "", "skin_colors": True},
-        "Hobgoblin": {"text": "wearing a battered horned rusty steel helmet", "outfit": ""},
-    },
-    "young_lead": "A young {person} of about twenty, with youthful smooth skin.",
-    "child_lead": "A {person} of about nine years old, a small child with a soft, round child's face, smooth skin and big eyes, a small slight child's body with narrow little shoulders and a thin neck.",
-    "young_drop": ["weathered appearance", "facial wrinkles and detail"],
-    "_young_lead": "For a young character (Age: Young, or 'young' at the start of the description): young_lead goes "
-                   "first in the prompt and the young_drop words are taken out of the style, or a style asking for "
-                   "a weathered, wrinkled face paints everybody forty.",
-    "vary_terms": {
-        "pose": {"": 70, "head turned slightly to the left, a slight three-quarter view": 10, "head turned slightly to the right, a slight three-quarter view": 10, "head tilted slightly to one side": 5, "eyes glancing slightly off to one side": 5},
-        "_about": "Vary faces on the Propose tab: each picture of a Generate gets one of each of these, drawn at "
-                  "random, added to the description. Klein paints nearly the same face for one description "
-                  "whatever the seed, so a face has to be told apart in words. A list is skipped when the "
-                  "description already says it (an age, a hair color, the eyes).",
-        "age": ["about twenty years old", "about thirty years old", "about forty years old",
-                "about fifty years old", "about sixty years old"],
-        "face": ["a heart-shaped face", "a gaunt hollow-cheeked face", "a broad square jaw", "a long narrow face",
-                 "a round soft face", "a sharp angular face", "a lean weathered face", "a heavy-jowled face"],
-        "nose": ["a small upturned nose", "a hooked nose", "a flattened broken nose", "a long straight nose",
-                 "a wide flat nose", "a crooked nose", "a strong aquiline nose", "a bulbous nose"],
-        "mouth": ["full lips", "thin lips", "a wide mouth", "a small tight mouth", "a crooked half-smile",
-                  "a downturned mouth"],
-        "eyes": ["wide-set green eyes", "deep-set gray eyes", "heavy-lidded dark eyes", "pale blue eyes",
-                 "narrow amber eyes", "warm brown eyes"],
-        "hair": {"short neat hair": 14, "close-cropped hair": 12, "short untidy hair": 12, "shaggy hair to the ears": 10, "a plain short cut": 8, "wavy hair to the jaw": 8, "curly hair": 6, "hair tied back in a short tail": 6, "shoulder-length hair": 6, "long loose hair": 4, "hair shaved at the sides": 3, "a tangled mane": 3, "short spiky hair": 2, "a single braid": 1, "dreadlocks": 5, "hair bound with leather cords and small beads": 2, "long hair with two thin braids, each threaded with a few small metal beads": 4, "hair with small metal cuffs clamped on a few locks": 3},
-        "hair_female": {"long loose hair": 14, "hair tied back in a tail": 12, "wavy hair to the shoulders": 12, "hair pinned up in a knot": 10, "long straight hair": 10, "curly hair": 8, "a thick plait over one shoulder": 6, "short practical hair": 5, "a messy braid": 4, "a tangled mane": 3, "dreadlocks": 5, "long hair with small beaded tassels": 2, "long hair with two thin braids clasped in small metal cuffs": 5, "long hair with a few small metal beads and two thin braids": 5},
-        "hair_color": {"brown": 40, "black": 30, "dark brown": 15, "blond": 8, "auburn": 4, "red": 3},
-        "_hair_color": "How often each hair color comes up, out of the total. Gray and white are not here: they "
-                       "come with age - old_hair_color is used instead once the face is fifty or older.",
-        "old_hair_color": {"gray": 45, "graying brown": 25, "white": 15, "salt-and-pepper": 15},
-        "brows": ["heavy brows", "thin arched brows", "bushy brows", "straight level brows", "sparse pale brows",
-                  "a scarred eyebrow", "", ""],
-        "skin": {"fair": 30, "tanned": 20, "ruddy": 15, "olive": 15, "pale": 10, "light brown": 6, "dark brown": 4},
-        "cloth_color": {"undyed": 20, "brown": 20, "gray-green": 12, "faded blue": 12, "dull red": 8, "ochre": 8,
-                        "dark gray": 10, "rust": 6, "moss green": 4},
-        # Nothing here names a scarf or kerchief on purpose: Klein paints one as a bright knotted neckerchief,
-        # and with eight of the sixteen details this list used to hold sitting at the neck, half the portraits
-        # came out wearing one. It still turns up unasked now and then, which is as often as it should.
-        "cloth_detail": ["patched sleeves", "rolled-up sleeves", "a wide leather belt",
-                         "a pouch strap across the chest", "a rough cloak pinned at the shoulder",
-                         "a hood pushed back", "a patched shoulder seam", "a worn leather cap",
-                         "a knitted wool cap", "a single small earring", "hair tied back with a cord",
-                         "a simple brooch at the collar", "a frayed collar",
-                         "", "", "", "", "", "", "", "", "", "", "", ""],
-        "cloth_detail_armor": ["dented pauldrons", "a scuffed leather strap across the chest",
-                               "a cloak pinned at the shoulder", "a battered gorget", "a frayed tabard",
-                               "rivets and rust on the armor", "a fur mantle", "a dented helm under the arm",
-                               "", "", ""],
-        "beast": {"age": {"young": 25, "": 45, "old and grizzled": 30}, "expression": {"a calm, watchful look": 30, "an alert, wary look": 25, "a menacing glare": 20, "a hungry look": 15, "bared teeth": 10}, "mark": ["a torn ear", "an old scar across the face", "a missing tooth", "a clouded eye", "a notched ear", "", "", ""], "detail": ["", "", "", "patchy, uneven coloring", "a darker streak across the brow", "lighter coloring around the eyes"]},
-        "undead": {"expression": {"a vacant, hungry stare": 30, "a lipless grin": 20, "a menacing glare": 25, "a slack, dead look": 25}, "mark": ["a patch of bare bone on the cheek", "a torn, missing ear", "tattered strips of dead skin", "a cracked jaw", "one eye socket empty", "rotted holes in the cheek", "", ""], "detail": ["", "", "grave dirt in the creases", "a few teeth missing", "a pale, faintly glowing gaze"]},
-        "_beast": "Vary faces for beasts and the undead (werewolves, kobolds, lizard men, ghouls, zombies...): their face is their race's, so they are told apart by temper, age and marks, put right after the race's name.",
-        "monster": {"expression": {"a dull, sullen look": 20, "a cunning, sly look": 15, "a fierce glare": 15, "a calm, watchful look": 20, "a toothy sneer": 10, "a weary look": 10, "a crooked grin": 10}, "age": {"young": 25, "in his prime": 40, "grizzled and older": 35}, "face": ["a broad, flat face", "a gaunt, bony face", "a heavy, jowly face", "a long, narrow face", "a lumpy, warty face", "a lean, hard face"], "long_face": ["a long, gaunt face with sunken cheeks", "a long, heavy, jowly face", "a long, lumpy, warty face", "a long, bony face with a jutting underbite", "a long face with a pointed, bony chin", "a long, lean, hard face with deep-set eyes", "a long, coarse face with a wide mouth", "a long, craggy face with a heavy chin"], "mark": ["a torn ear", "a notched ear", "a missing tooth", "a broken fang", "a cloudy blind eye", "an old scar across the nose", "heavy brow ridges", "a crooked broken nose", "", ""], "detail": ["tufts of coarse hair on the ears", "a ring through one ear", "tribal paint on the cheeks", "a bone stud in the nose", "", "", ""]},
-        "_monster": "Vary faces for goblins, orcs, ogres and the like: their face is their race's, so they are told apart by temper, age, build and marks - never a person's nose, eyes or skin, which made them men painted red.",
-        "_cloth": "Vary faces dresses each picture a little differently too: cloth_color when the description "
-                  "names no color (the creature file's color always wins), and one cloth_detail - the armor "
-                  "list for anyone in armor. brows and skin go with the face; skin only for humans and others "
-                  "whose description does not say their skin.",
-
-        "mark": ["freckles", "a pockmarked face", "an old scar on the chin", "a mole on the cheek", "", "", ""],
-        "expression": {"a calm, neutral expression": 32, "a faint, polite smile": 15, "a thoughtful, attentive look": 13, "a warm smile": 10, "a guarded, wary look": 8, "a stern, serious look": 8, "a tired, weary look": 7, "a sly smirk": 4, "a broad grin": 3},
-        "_expression": "How often each expression comes up, out of the total: mostly calm, since most of them are just talking to you. Angry ones are left out on purpose: pick Angry or Fierce as the Mood for those.",
-    },
-    "outfit_cold": "",
-    "_outfit_cold": "Words added to whatever a creature wears, and only when it wears something: \"lined "
-                    "with fur against the cold\" for an Icewind Dale run. Empty by default. This is where "
-                    "cold-weather clothing belongs - a style is painted on every creature alike, so clothing "
-                    "put there dresses dragons and kegs too.",
-    "feature_terms": {
-        "_about": "Drawn from the creature's own file name, so the same creature always gets the same face and "
-                  "two creatures with the same name and class do not. One is taken from each list below and added "
-                  "to the description; 'mark' is used only some of the time (feature_mark_chance). Edit the lists "
-                  "freely - anything you write in the Description box yourself is used as it is and overrides "
-                  "none of this.",
-        "face": [
-            "a broad square face",
-            "a long narrow face",
-            "a round face",
-            "a heavy-jawed face",
-            "a fine-boned face",
-            "a flat wide face",
-            "a gaunt hollow-cheeked face",
-            "a soft jowly face",
-            "an oval face",
-            "a high-cheekboned face",
-            "a square-jawed face",
-            "a narrow face with a weak chin",
-            "a plain ordinary face",
-            "a broad open face",
-            "a lean weathered face",
-        ],
-        "nose": [
-            "a straight nose",
-            "a long narrow nose",
-            "a short straight nose",
-            "a round nose",
-            "a wide flat nose",
-            "a slightly upturned nose",
-            "an aquiline nose",
-            "a broad nose",
-            "an unremarkable nose",
-            "a hooked nose",
-            "a broken flattened nose",
-            "a snub nose",
-            "a bulbous nose",
-            "a thin pinched nose",
-            "a crooked nose",
-        ],
-        "hair": [
-            "close-cropped hair",
-            "a receding hairline",
-            "lank shoulder-length hair",
-            "thick curly hair",
-            "a bald head",
-            "hair tied back",
-            "a tangled unwashed mane",
-            "a neat side parting",
-            "short neat hair",
-            "a widow's peak",
-            "graying hair swept back",
-            "braided hair",
-            "cropped and balding",
-            "wavy hair to the jaw",
-            "a plain short cut",
-        ],
-        "mark": [
-            "a mole high on one cheek",
-            "a missing front tooth",
-            "a cauliflower ear",
-            "a split eyebrow",
-            "a crooked jaw",
-            "a drooping eyelid",
-            "a notched ear",
-            "a burn scar along the jaw",
-            "one eye paler than the other",
-            "a deep dent in the brow",
-        ],
-    },
-    "feature_mark_chance": 0.35,
-    "_feature_mark_chance": "How often a creature gets a distinguishing mark from feature_terms['mark'] (0 = "
-                            "never, 1 = always). Kept low on purpose: a crowd where everyone has a scar looks as "
-                            "uniform as a crowd where nobody does.",
-    "race_picks": {
-        "_about": "Things that differ between creatures of one race, by weight, added to its race words: a drow's "
-                  "eye color, a dwarf's beard. Each creature gets the same one every time (drawn from its own "
-                  "seed). A list called beard is for men only. An empty choice adds nothing (a gnome without a "
-                  "beard).",
-        "drow": {"eyes": {"red eyes": 60, "violet eyes": 25, "pale lavender eyes": 15}},
-        "dwarf": {"face": {"a broad, plump face, wider than it is long": 25, "a broad, craggy, weathered face": 25, "a square, heavy-jawed face": 20, "a round, jowly face": 15, "a broad, flat face, wider than it is long": 15}, "cheeks": {"heavy round ruddy cheeks": 30, "wind-burned, ruddy cheeks": 20, "a soot-darkened, weathered complexion": 15, "deep lines around the eyes": 15, "": 20}, "beard": {"a long, full, bushy beard reaching halfway down his chest": 40, "a long braided beard reaching halfway down his chest": 25, "a long beard reaching halfway down his chest, bound with metal rings": 8, "a long forked beard reaching halfway down his chest": 18, "a long beard reaching halfway down his chest, with two thin braids at the chin, each ending in a single metal bead": 8}},
-        "gnome": {"nose": {"a very large, long, pointed nose": 25, "a big bulbous nose": 20, "a long hooked nose": 15, "a broad round nose": 15, "a long upturned nose": 10, "a big crooked nose": 15}, "ears": {"big ears tapering to points": 40, "large pointed ears sticking out sideways": 30, "long swept-back pointed ears": 15, "big ears with round-tipped points": 15}, "eyes": {"bright twinkling eyes under bushy eyebrows": 25, "small sharp eyes under wild white eyebrows": 15, "large curious eyes": 20, "heavy-lidded sleepy eyes": 10, "keen dark eyes under thick brows": 20}, "lines": {"deep wrinkles and laugh lines": 30, "apple cheeks": 20, "a deeply lined forehead": 15, "crow's feet": 15, "": 20}, "beard": {"a short wispy beard": 50, "a thin goatee": 30, "": 20}},
-        "kobold": {"hide": {"rust-red scaly hide": 35, "dull brick-red scaly hide": 20, "dark red-brown scaly hide": 20, "mottled orange and brown scaly hide": 15, "faded gray-red scaly hide": 10}, "horns": {"two small backswept horns": 40, "two short stubby horns": 25, "long curved horns": 20, "one horn broken off short": 15}, "eyes": {"small beady red eyes": 50, "small beady yellow eyes": 25, "small beady orange eyes": 25}, "mark": {"": 40, "a scar across the snout": 20, "a chipped tooth": 15, "a ragged frill behind the jaw": 10, "a notched horn": 15}},
-        "halfling": {"face": {"a broad, round face with rosy cheeks": 30, "a broad face with freckled cheeks": 20, "a broad, weathered face": 25, "a broad, plump face with a double chin": 15, "a broad face with a strong jaw": 10}, "hair": {"a head of thick tight curls": 35, "loose brown curls": 20, "short curly hair": 20, "curly hair tied back": 10, "thinning curly hair": 15}, "nose": {"a button nose": 40, "a small upturned nose": 25, "a broad snub nose": 20, "": 15}},
-        "hobgoblin": {"skin": {"coarse dusky orange-brown hide-like skin": 25, "rough brick-red skin": 20, "dark reddish-brown skin": 20, "mottled gray-orange skin": 15, "ruddy ochre skin": 20}, "nose": {"a swollen red tinted nose with thin blue veins": 25, "a flat, wide nose": 30, "a short upturned snout-like nose": 30, "a broad squashed nose": 15}, "eyes": {"small dark beady eyes": 30, "narrow yellow eyes": 25, "deep-set amber eyes": 20, "small red-rimmed eyes": 15, "pale watery eyes": 10}, "beard": {"a scraggly black beard": 25, "a thin drooping black mustache": 15, "coarse black stubble": 20, "a braided chin tuft": 10, "": 30}},
-        "goblin": {"skin": {"sallow yellowish skin": 30, "pale yellow-green skin": 25, "light green skin": 20, "mustard yellow skin": 15, "dull yellow-ochre skin": 10}, "ears": {"large pointed ears sticking out sideways": 40, "very large batlike ears": 25, "long drooping pointed ears": 20, "big ragged notched pointed ears": 15}, "nose": {"a long hooked nose": 30, "a sharp pointed nose": 25, "a stubby snub nose": 20, "a warty bulbous nose": 25}, "eyes": {"small yellow eyes": 30, "beady red eyes": 20, "large bulging yellow eyes": 20, "narrow orange eyes": 15, "squinting dark eyes": 15}, "hair": {"a bald head with a few wiry hairs": 35, "a greasy black mop of hair": 15, "a thin wispy topknot": 20, "patchy gray stubble on the scalp": 15, "stringy dark hair": 15}},
-        "ogre": {"face": {"a heavy brow and a huge jutting jaw": 30, "a low sloping forehead": 20, "sagging jowls": 20, "a thick bull neck": 15, "": 15}, "eyes": {"small dumb mean eyes": 30, "tiny piggish eyes": 25, "deep-set dark eyes under a heavy brow": 20, "bloodshot yellow eyes": 15, "mismatched eyes, one larger": 10}, "nose": {"a flat smashed nose": 30, "a broad bulbous nose": 25, "a huge warty nose": 20, "a pig-like upturned nose": 15, "": 10}, "beard": {"": 40, "coarse black stubble": 20, "a ragged dark beard": 20, "a few long chin whiskers": 20}},
-        "demonic": {"head": {"a goat-like head with a long jaw": 25, "a snarling boar-like head with broken tusks": 20, "a lean jackal head": 20, "a broad toad-like head, wide and flat": 20, "a vulture's head": 15}, "horns": {"heavy horns curling back": 30, "a pair of long straight black horns": 25, "short thick stubs of horn": 20, "a crown of small crooked horns": 15, "one horn broken off": 10}, "eyes": {"burning yellow eyes": 30, "eyes like live coals": 25, "black eyes with no whites": 20, "green witchlight eyes": 15, "white blind-looking eyes": 10}, "hide": {"deep red hide": 25, "ash-gray hide, cracked like dried mud": 25, "blue-black hide": 20, "mottled purple hide": 15, "charred black hide": 15}, "mark": {"": 40, "ritual scars cut across the brow": 20, "a brand burned into the cheek": 15, "iron rings through the lip": 15, "a torn and half-missing ear": 10}},
-        "lycanthrope": {"fur": {"coarse gray fur": 30, "black fur with a gray muzzle": 25, "red-brown fur": 20, "dirty white fur": 15, "brindled fur, dark over light": 10}, "eyes": {"yellow eyes": 35, "amber eyes": 25, "pale green eyes": 20, "one eye milky and blind": 10, "hard brown eyes": 10}, "muzzle": {"a long wolf's muzzle, lips drawn back": 30, "a broad blunt muzzle": 25, "a scarred muzzle, one lip torn": 20, "a grizzled muzzle going white": 25}, "ears": {"ears pricked up": 40, "one ear notched and torn": 25, "ears laid flat back": 20, "ragged ears, bitten in old fights": 15}, "mark": {"": 50, "a raking scar across the face": 20, "burrs matted into the ruff": 15, "old bite scars along the jaw": 15}},
-        "orc": {"eyes": {"small mean red eyes under a heavy brow": 30, "yellow eyes, deep set": 25, "little black eyes close together": 20, "one eye white and blind": 10, "bloodshot amber eyes": 15}, "nose": {"a broad flat nose": 30, "a snout-like upturned nose": 25, "a nose broken flat and sideways": 25, "a wide nose with a ring through it": 20}, "hair": {"coarse dark red auburn hair": 25, "a greasy black topknot": 25, "a shaved head with stubble": 20, "lank black hair hanging loose": 15, "a bald scarred scalp": 15}, "face": {"a heavy jutting brow": 30, "a jaw like a shovel": 25, "cheeks pitted with old scars": 20, "a face tattooed with clan marks": 15, "a bitten-off ear": 10}},
-        "spectre": {"eyes": {"hollow eyes lit from within": 35, "empty black sockets": 25, "pale witchlight eyes": 25, "eyes like two cold stars": 15}, "face": {"a gaunt drawn face": 30, "a face half-faded, the jaw lost in mist": 25, "a stern face still holding its anger": 25, "a young face, which makes it worse": 20}, "hair": {"long hair drifting as if underwater": 35, "hair cropped short, a soldier's": 25, "a bald head": 20, "hair wild and uncombed": 20}, "mark": {"": 45, "the wound that killed it still open at the throat": 25, "a hangman's mark around the neck": 15, "a gash across the brow": 15}},
-        "vampire": {"eyes": {"red eyes": 35, "black eyes with a red ring": 25, "pale gray eyes, almost white": 20, "dark eyes that catch the light wrongly": 20}, "face": {"sunken cheeks": 25, "a smooth ageless face": 25, "a hard aristocratic face": 25, "a wasted face, the skin shrunk to the skull": 25}, "hair": {"black hair swept back": 30, "long dark hair": 25, "white hair, worn long": 20, "a bald high-domed head": 15, "iron-gray hair": 10}, "mark": {"": 50, "a widow's peak": 20, "veins dark under the skin at the temples": 20, "a thin old scar across the throat": 10}},
-        "doppleganger": {"eyes": {"blank featureless white eyes": 40, "eyes that have not finished forming": 25, "colorless eyes with pinprick pupils": 20, "one eye lower than the other": 15}, "head": {"a smooth hairless head": 40, "a head too narrow for its jaw": 25, "a bulbous head with a shallow brow": 20, "a head still settling into shape": 15}, "mouth": {"a lipless slit of a mouth": 35, "a mouth caught mid-expression": 25, "a wide lipless mouth": 25, "a mouth with no lines around it at all": 15}, "mark": {"": 50, "the half-copied features of somebody else": 25, "skin like wet clay, smoothed by a thumb": 25}},
-        "troll": {"nose": {"a long hooked nose": 35, "a drooping warty nose": 25, "a flat pushed-in nose": 20, "a nose bitten half away": 20}, "eyes": {"small sunken eyes": 30, "yellow eyes under heavy lids": 25, "black beady eyes": 25, "watery pale eyes": 20}, "hair": {"lank green-black hair": 30, "a few long strands over a bald scalp": 25, "matted hair full of filth": 25, "no hair at all": 20}, "skin": {"warty rubbery skin": 30, "skin hanging loose in folds": 25, "scabbed and peeling skin": 25, "skin knitting over a half-healed wound": 20}},
-        "zombie": {"eyes": {"clouded eyes": 35, "one eye gone, the socket empty": 25, "filmed-over yellow eyes": 25, "eyes rolled back to the whites": 15}, "jaw": {"a slack jaw": 30, "a jaw broken and hanging": 25, "teeth bared where the lips have rotted": 25, "a mouth stuffed with grave dirt": 20}, "hair": {"matted hair": 30, "hair come away in patches": 30, "a bald rotted scalp": 25, "hair still neatly combed, which is worse": 15}, "mark": {"": 35, "a killing wound still open in the neck": 25, "skin split over the cheekbone": 20, "grave soil in every crease": 20}},
-        "ghoul": {"eyes": {"deep sunken sockets with small glowing pale eyes": 35, "red-rimmed sunken eyes": 25, "white blind-looking eyes": 20, "black pits where the eyes were": 20}, "nose": {"no nose but two slits": 40, "a nose worn down to the bone": 30, "a flattened rotted nose": 30}, "hair": {"a few wisps of lank hair": 35, "a bald scabbed scalp": 30, "hair hanging in filthy ropes": 20, "patches of hair over bare bone": 15}, "ears": {"pointed ears": 35, "ears shrunk tight to the skull": 30, "one ear chewed away": 20, "long thin ears, half rotted": 15}},
-        "lich": {"eyes": {"points of cold light in the sockets": 35, "red embers deep in the sockets": 25, "empty black sockets": 20, "a single point of light, one socket dark": 20}, "jaw": {"a lipless grin of yellow teeth": 30, "a jaw wired shut with gold": 25, "a jaw missing teeth": 25, "a mouth sewn with black thread": 20}, "head": {"a bald skull": 35, "a few strands of dead hair across the skull": 25, "a skull bound with a thin circlet": 25, "a cracked skull, mended with gold wire": 15}, "mark": {"": 40, "runes cut into the bone of the brow": 25, "skin peeled back from one cheekbone": 20, "dust and cobweb in every seam": 15}},
-        "svirfneblin": {"age": {"middle-aged": 25, "old and deeply lined": 25, "elderly, gaunt with age": 20, "ancient, skin like dry stone": 15, "young for a deep gnome, smooth-skinned": 15}, "ears": {"long pointed ears": 40, "wide pointed ears set low": 25, "small close-set pointed ears": 20, "one pointed ear notched at the tip": 15}, "eyes": {"large black eyes with no whites": 35, "huge dark eyes used to the dark": 25, "narrow black eyes under a heavy brow": 20, "wide watchful black eyes": 20}, "hair": {"a bald head": 25, "a bald head with a gray fringe over the ears": 15, "thin white hair pulled back": 15, "lank gray hair to the shoulders": 15, "a wild white shock of hair": 10, "close-cropped gray stubble on the scalp": 10, "a bald head scarred across the crown": 10}, "beard": {"": 30, "a wispy gray beard": 20, "a thin pointed gray beard": 15, "a close-cropped gray beard": 15, "a long straggling white beard": 10, "a neat forked gray beard": 10}, "complexion": {"deeply lined, leathery skin": 25, "sunken cheeks": 20, "a seamed weathered look": 20, "smooth hard-planed features": 20, "": 15}},
-        "duergar": {"beard": {"a long white beard": 60, "a braided white beard": 25, "a short white beard": 15}},
-    },
-    "_tusks": "Tusks are said as lower canines growing up from inside the mouth: said loosely ('jutting tusks'), "
-              "Klein grows them out of the chin. Half-orcs have none.",
-    "race_terms_female": {
-        "_about": "Used instead of race_terms for a woman of these races. Flux paints any woman as a slim pretty human "
-                  "unless told plainly otherwise, so a dwarf or gnome woman came out as a human girl with braids "
-                  "(braids made it worse). Saying her age and that she is homely rather than pretty is what moves it.",
-        "dwarf": "dwarf, a stout, broad-shouldered dwarf woman in her fifties, homely and rugged rather than pretty: "
-                 "a thick neck, a heavy brow",                       # her face and cheeks: the dwarf race_picks
-        "duergar": "duergar, a gray dwarf woman from the deep underdark, stout and broad-shouldered, grim and homely rather than pretty: dark charcoal-gray skin with a faint purple sheen, a broad heavy face, deep-set pale eyes under a heavy brow, a big broad nose, stark white hair pulled back tight",
-        "gnome": "gnome, a grown-up gnome woman, homely and quirky rather than pretty",
-    },
-    "race_terms": {
-        "_about": "How a race from the game is worded in the prompt. Races not listed are used as they are, which is rarely enough for a monster: a bare \"orc\" is painted as a human with pointed ears, so say what makes one.",
-        "human": "human",
-        "elf": "elf, an ageless elf: long ears that sweep up to fine points, a narrow face with high sharp cheekbones, a pointed chin, large almond-shaped eyes, smooth fine skin",
-        "half elf": "half-elf, a mostly human face touched with elven blood: ears only slightly pointed at the tips, fine high cheekbones",
-        "dwarf": "dwarf, short, stout and heavy-boned, a grown-up: a heavy brow",
-        "halfling": "halfling",
-        "gnome": "gnome, a grown-up of the gnome folk, not a child",
-        "half orc": "half-orc, pale green skin, heavy brow, muscular",
-        "sirine": "sirine, a sea fey woman, green skin, long dark hair wet and tangled with seaweed, large dark "
-                  "eyes, a serene unsettling beauty",
-        "doppleganger": "doppelganger, a half-formed gray humanoid caught between shapes",
-        "imp": "imp, a small red devil, bat wings, little horns, a barbed tail, a sly pointed face, yellow eyes",
-        "demonic": "demon, a monstrous fiend, nothing human in it",
-        "rakshasa": "rakshasa, a tiger's head on a man's shoulders, orange and black striped fur, amber eyes, "
-                    "rich embroidered robes",
-        "mind flayer": "mind flayer, a purple-gray octopus head with four writhing face tentacles, white pupilless "
-                       "eyes, no nose",
-        "beholder": "beholder, a floating sphere of flesh with one huge central eye and eyestalks writhing above "
-                    "it, a wide toothed maw",
-        "minotaur": "minotaur, a bull's head on a man's shoulders, heavy curved horns, a brass nose ring, "
-                    "shaggy brown fur",
-        # The eyes, head and beard moved to race_picks: said here, every deep gnome in the game had one face.
-        "svirfneblin": "deep gnome, small and wiry, gray stone-colored skin",
-        # RACE.IDS says GENIE for djinn, efreet, dao and marid alike, so no color and no beard here: the
-        # animation says which kind it is (a blue djinni, a red efreeti) in sprite_terms.
-        "genie": "genie, a towering spirit of the elements, the lower body trailing away into smoke",
-        # RACE.IDS writes DRAGON or DRAKE for the same beast. Said plainly, because "the head of a drake and
-        # not of a person" (the fallback) was painted as a woman in a hood.
-        "dragon": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
-        "drake": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
-        "wyvern": "a wyvern, with the head of a wyvern and nothing human about it: a narrow scaled head, long jaws of needle teeth, slit yellow eyes, a lean scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
-        "half dragon": "half-dragon, a towering humanoid: scaled hide, a heavy dragon's brow and small horns, a jutting fanged jaw, slit eyes",
-        "elemental": "an elemental, a being made of its element and nothing else, with no face of flesh - the shape of a head and shoulders formed out of the element itself, burning eyes",
-        "giant": "a giant, a huge brutish humanoid: a massive coarse-featured face, a heavy jaw and brow, small deep-set eyes, a thick neck and enormous shoulders",
-        "dwarf underdark": "duergar, a gray dwarf of the Underdark: ashen gray skin, a bald head or a thin colorless beard, deep-set black eyes used to the dark",
-        "statue": "a carved stone statue come to life, not a person: gray weathered stone, chisel marks, blank carved eyes, lichen and chips along the edges",
-        "cat": "a cat, an ordinary domestic cat",
-        "dog": "a dog",
-        "rabbit": "a rabbit",
-        "deer": "a deer",
-        "keg": "a wooden keg, a barrel of oak staves and iron hoops, no face at all",
-        "wolf": "a wolf",
-        "bear": "a bear",
-        "bugbear": "bugbear, a hulking hairy goblinoid: a flat wide face, a wide mouth of yellow teeth, small eyes under a shaggy brow, coarse fur",
-        "wolfdog": "a wolf",
-        "fairy": "fey creature, small and sharp-featured, bright inhuman eyes, pointed ears, a faint glow",
-        "golem": "golem, a mute figure built of stone and iron, blank carved features, no eyes, seams and rivets",
-        "mephit": "mephit, a small winged imp of elemental stuff, a mischievous pinched face, little bat wings",
-        "dust mephit": "dust mephit, a small winged imp of swirling gray dust and grit, a dry cracked ashen hide, a pinched mischievous face, little tattered bat wings",
-        "air mephit": "air mephit, a small winged imp of pale blue-white vapor, wisps of cloud trailing off it, a pinched mischievous face, little bat wings",
-        "water mephit": "water mephit, a small winged imp of blue-green water, a slick dripping hide, a pinched mischievous face, little finned bat wings",
-        "ice mephit": "ice mephit, a small winged imp of blue-white ice, a frost-rimed crystalline hide, a pinched mischievous face, little brittle bat wings",
-        "fire mephit": "fire mephit, a small winged imp of flame, red-orange skin cracked with glowing embers, a pinched mischievous grin, little bat wings edged with fire",
-        "smoke mephit": "smoke mephit, a small winged imp of gray smoke, sooty wisps curling off it, a pinched mischievous face, little ragged bat wings",
-        "steam mephit": "steam mephit, a small winged imp of scalding white vapor, a flushed wet hide, a pinched mischievous face, little bat wings trailing steam",
-        "earth mephit": "earth mephit, a small winged imp of brown stone and clay, a rough pebbled hide, a pinched mischievous face, little heavy bat wings",
-        "magma mephit": "magma mephit, a small winged imp of molten rock, a black crusted hide split by glowing orange cracks, a pinched mischievous face, little bat wings",
-        "quasit": "quasit, a small winged demon imp, a warty green-black hide, little horns, a barbed tail, a sly pointed face, yellow eyes, little bat wings",
-        "myconid": "myconid, a walking fungus, a domed mushroom cap for a head, mottled spotted skin, tiny dark eyes",
-        "gibberling": "gibberling, a small hunched shrieking creature, a mouth too wide, matted fur, wild eyes",
-        "kuo-toa": "kuo-toa, a fish-headed humanoid, bulging silver eyes on the sides of the head, scaled gray "
-                   "skin, a lipless mouth of needle teeth",
-        "yuanti": "yuan-ti, a serpent-headed humanoid, green and gold scales, slit yellow eyes, a forked tongue",
-        "solar": "solar, a towering winged celestial, burning golden eyes, skin like polished bronze, great "
-                 "white wings",
-        "planatar": "planetar, a tall winged celestial with smooth green-white skin, a bald head, white feathered "
-                    "wings, pupilless eyes",
-        "ogrillon": "ogrillon, a half-ogre brute, coarse gray-brown skin, a heavy misshapen jaw, small eyes",
-        "wererat": "wererat, a rat's head on a man's shoulders, patchy brown fur, a long snout, yellow incisors, "
-                   "pink ears",
-        "revenant": "revenant, a corpse come back, gray tight skin, sunken burning eyes, old wounds unhealed",
-        "ghast": "ghast, a ravening undead corpse-eater, not a living man: a gaunt skull-like head, gray-green rotting skin stretched tight over the bones, no nose but two slits, a lipless mouth of long jagged yellow teeth, deep sunken sockets with small burning eyes, lank clumps of hair",
-        "spectre": "spectre, a ghostly undead spirit, wisps of mist where the shoulders fade away",
-        "spectral undead": "spectral undead, a ghostly spirit, hollow eyes lit from within, gaunt drawn face, "
-                           "colorless bloodless skin, the edges fading into mist",
-        "wraith": "wraith, a hooded shape of darkness, no face but two points of cold light, tattered shroud",
-        "ghost": "ghost, a pale ghostly figure, hollow eyes, bloodless colorless skin, edges fading away",
-        "shadow": "living shadow, a man-shaped darkness, two cold points of light for eyes",
-        "vampire": "vampire, bloodless white skin, long fangs",
-        "ghoul": "ghoul, an undead corpse-eater, not a living man: gray-green rotting skin stretched tight over the bones, a lipless mouth of long jagged yellow teeth",
-        "zombie": "zombie, gray rotting skin",
-        "skeleton": "skeleton, a bare skull and bones, empty eye sockets, no flesh at all",
-        "lich": "lich, a skull face with shrivelled gray skin drawn tight over it",
-        "mummy": "mummy, dried blackened skin wrapped in filthy bandages, sunken sockets",
-        "orc": "orc, green skin, two prominent tusks growing up from the lower jaw inside the mouth, in place of the lower canine teeth, resting over the upper lip",
-        "goblin": "goblin, a small, scrawny goblin, not a lizard: a wide mouth of small sharp teeth",
-        "hobgoblin": "hobgoblin, a brutish goblinoid with a wide face, large pointed ears and small yellowed fangs",
-        "xvart": "xvart, a small, wiry goblin-like humanoid, not a kobold and not a lizard: bright blue skin, a bald domed blue head with a ring of dark hair around the back and sides, large pointed ears, bright orange eyes, a wide mouth of small sharp teeth",
-        "kobold": "kobold, a small dog-like reptile creature, not a human: a long narrow lizard snout with the nostrils at its tip, jaws lined with tiny sharp teeth",
-        "gnoll": "gnoll, hyena head, coarse spotted fur, a long muzzle with bared teeth, dark eyes",
-        "ogre": "close up of an ugly ogre: a broad humanoid face, a wide mouth with two thick tusks growing up from the lower jaw inside the mouth, in place of the lower canine teeth, resting over the upper lip",
-        "troll": "troll, a long rubbery green head",
-        "lizard man": "lizard man, green scaled head, a blunt snout, slit yellow eyes, a crest of spines",
-        "sahuagin": "sahuagin, green-black fish head, round black eyes, gill slits, needle teeth, a finned crest",
-        "githyanki": "githyanki, a gaunt alien warrior with jaundiced, leathery yellow skin: a hard, fierce, hollow-cheeked face with high sharp cheekbones, a flat slitted nose, deep-set fierce black eyes, small dark speckles scattered across the cheeks and brow, long swept-back pointed ears, a stiff black topknot on a close-shorn head",
-        "duergar": "duergar, a gray dwarf from the deep underdark, short, stout and heavy-boned: dark charcoal-gray skin with a faint purple sheen, a broad, hard, grim face, deep-set pale eyes under a heavy brow, a big broad nose, a bald head",
-        "tiefling": "tiefling, a devil-blooded human, two curved horns rising from the brow",
-        "drow": "drow, a dark elf with smooth charcoal-black skin with a faint purple sheen, long pointed ears, stark white hair",
-        "aasimar": "angelic human, fair luminous skin, pale golden eyes, a faint halo of light",
-        "half ogre": "half-ogre, broad coarse face, dull ruddy skin, a heavy jaw, two small tusks growing up from the lower jaw inside the mouth, in place of the lower canine teeth",
-        "lycanthrope": "werewolf, a wolf's head on a man's shoulders",
-    },
 }
+_SEED: dict = json.loads(json.dumps(DEFAULTS))                       # what a new settings.json starts as: your
+DEFAULTS.update(_load_looks())                                       # own settings, not a frozen copy of the
+#                                                                      words - those stay live in looks.json
 
 
 class GeneratorError(Exception):
@@ -730,11 +133,34 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+#: What looks.json alone decides. An old settings.json (written before the words moved out of this file) holds
+#: frozen copies of these, and a copy would quietly shadow looks.json forever - so they are ignored on load and
+#: set aside once, into the project's temp folder, in case anything in them is worth lifting over by hand.
+_LOOK_KEYS = frozenset(DEFAULTS) - frozenset(_SEED)
+
+
+def _drop_look_keys(had: dict) -> dict:
+    """Keep settings.json to what it is for - the engine, the picture, where things are saved."""
+    stale = {k: v for k, v in had.items() if k.lstrip("_") in _LOOK_KEYS or k in _LOOK_KEYS}
+    if not stale:
+        return had
+    kept = {k: v for k, v in had.items() if k not in stale}
+    try:
+        tmp = HERE.parent / "temp"
+        tmp.mkdir(exist_ok=True)
+        (tmp / "settings.words-set-aside.json").write_text(json.dumps(stale, indent=2), encoding="utf-8")
+        SETTINGS_FILE.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+    except OSError:
+        pass                                                 # read-only folder: still ignore them in memory
+    return kept
+
+
 def load_settings() -> dict:
-    """settings.json merged over the defaults; the file is written on first use so there is something to edit."""
+    """settings.json merged over the defaults; the file is written on first use so there is something to edit.
+    The words come from looks.json only: see _drop_look_keys."""
     if not SETTINGS_FILE.exists():
         try:
-            SETTINGS_FILE.write_text(json.dumps(DEFAULTS, indent=2), encoding="utf-8")
+            SETTINGS_FILE.write_text(json.dumps(_SEED, indent=2), encoding="utf-8")
         except OSError:
             pass
         return json.loads(json.dumps(DEFAULTS))
@@ -742,7 +168,7 @@ def load_settings() -> dict:
         had = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         if "use_creature_colours" in had:                        # written before the spelling was settled
             had.setdefault("use_creature_colors", had.pop("use_creature_colours"))
-        return _merge(DEFAULTS, had)
+        return _merge(DEFAULTS, _drop_look_keys(had))
     except (OSError, ValueError) as e:
         raise GeneratorError(f"generator/settings.json could not be read: {e}") from e
 
@@ -788,6 +214,19 @@ def sprite(anim: str, settings: dict) -> dict:
         if not str(k).startswith("_") and isinstance(v, dict) and ks and ks <= aw and len(ks) > best[0]:
             best = (len(ks), v)
     return best[1]
+
+
+NOTHING_PICKED = {"", "none", "no", "auto", "any", "by race", "by role", "nothing"}
+
+
+def term(settings: dict, table: str, key: str) -> str:
+    """What a picked choice is worth in words: the table's wording for it, or - when something was typed in that
+    the table has never heard of - those words themselves. Auto, Any, None and the like are worth nothing."""
+    k = str(key or "").strip()
+    if k.lower() in NOTHING_PICKED:
+        return ""
+    t = (settings.get(table) or {}).get(k)
+    return str(t) if t is not None else k
 
 
 def outfit_text(settings: dict, outfit: str, gender: str = "", color: str = "", trim: str = "") -> str:
@@ -891,6 +330,18 @@ def _no_facial_hair(text: str) -> str:
         if keep:
             out.append(" and ".join(keep))
     return ", ".join(c for c in out if c)
+
+
+_HIS = ((r"\bman\b", "woman"), (r"\bmen\b", "women"), (r"\bhis\b", "her"),
+        (r"\bhim\b", "her"), (r"\bhe\b", "she"), (r"\bbrother\b", "sister"), (r"\bfellow\b", "woman"))
+
+
+def _her_words(text: str) -> str:
+    """A race written as a man, said of a woman: "shark-headed man" -> "shark-headed woman". Only whole words,
+    so human, shaman and manticore are left alone."""
+    for pat, now in _HIS:
+        text = re.sub(pat, now, text, flags=re.I)
+    return text
 
 
 def womanly(desc: str) -> str:
@@ -1189,8 +640,12 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     child = bool(spr0.get("child")) or age == "Child"
     race_txt = races.get(rkey, "")
     if gender == "female":                                           # a woman of some races needs her own words:
-        race_txt = str((settings.get("race_terms_female") or {}).get(rkey) or race_txt)   # see its _about
-    beard_pick = str((settings.get("beard_terms") or {}).get(beard, "")) if beard else ""
+        her_ = str((settings.get("race_terms_female") or {}).get(rkey) or "")
+        race_txt = her_ or _her_words(race_txt)                      # her own words where a race has them; else
+        #                                                              the race's own, said of a woman: nine of
+        #                                                              them are written as men ("shark-headed
+        #                                                              man"), which read as "female ... man"
+    beard_pick = term(settings, "beard_terms", beard)
     picks_ = (settings.get("race_picks") or {}).get(rkey)
     spr_said_ = str((sprite(anim, settings) or {}).get("text") or "").lower()   # what the sprite shows wins:
     if (sprite(anim, settings) or {}).get("skin_colors") and ((row.get("colors") or {}).get("skin")
@@ -1230,7 +685,9 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     age_txt = "child" if child else (settings.get("age_terms") or {}).get(age, age.lower()) if age else \
         ("young" if aw & {"boy", "girl", "child"} else "")       # a grown person is what it paints anyway:
     #                                                            only an age that is not the default is worth saying
-    subject = " ".join(x for x in (gender, race_txt.split(",")[0]) if x) or "person"
+    said_sex = bool(re.search(r"\b(man|woman|men|women|girl|boy|lad|lass)\b", race_txt.split(",")[0], re.I))
+    lead_sex = "" if said_sex else gender                            # "female shark-headed woman" says it twice
+    subject = " ".join(x for x in (lead_sex, race_txt.split(",")[0]) if x) or "person"
     if child:                                                        # a child, never "female": the face bank's
         subject = f'{race_txt.split(",")[0]} child'.strip()           # child folder says which
     lead, _, extra = age_txt.partition(",")                          # "old, lined face" -> "old male human, lined face"
@@ -1238,7 +695,7 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
         parts = [" ".join(x for x in (lead.strip(), race_txt) if x)]   # just a child; the start face is a girl's
         #                                                              or a boy's (faces/child/female, male)
     else:
-        parts = [" ".join(x for x in (lead.strip(), gender, race_txt) if x) or "person"]   # a name and nothing else
+        parts = [" ".join(x for x in (lead.strip(), lead_sex, race_txt) if x) or "person"]   # a name and nothing else
     if extra.strip():
         parts.append(extra.strip())
     manlike = rkey in ("", "human", "elf", "half elf", "dwarf", "halfling", "gnome", "half orc", "tiefling",
@@ -1275,6 +732,11 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
         terms_ = settings.get("feature_terms") or {}
         feat = ", ".join(c for c in feat.split(", ")
                          if not any(covered[k] and c in (terms_.get(k) or []) for k in covered))
+    style_ = str(col.pop("hair_style", "") or "")                # picked by hand under Colors...: it stands in
+    if style_:                                                   # for whatever hair the face draw gave
+        feat = ", ".join([c for c in feat.split(", ")
+                          if c and not re.search(r"\b(hair|hairline|curls|braids|topknot|bald|mane)\b", c, re.I)]
+                         + [style_])
     hair_said = False
     if col.get("hair"):
         feat = _HAIR_COLOR.sub("", feat)                        # the file says what color it is; the draw only
@@ -1312,10 +774,18 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     role = "" if spirit or beast or (dressed and not spr.get("outfit")) else find_role(anim, settings)
     if role:
         parts.append(str(roles(settings)[role].get("who") or role.lower()))
+    feat_at = 0
     if feat and not (bald and "bald" in " ".join(parts[:3]).lower()):
-        parts.append(feat)
+        parts.insert(1, feat)                                # right behind the race, not at the end: this is the
+        feat_at = 1
+        #                                                      face that tells one creature from another, and Flux
+        #                                                      weighs the front of a prompt hardest. Said last,
+        #                                                      after a long race line, a role and clothes, it was
+        #                                                      barely painted - every deep gnome came out alike
     outfits = settings.get("outfit_terms") or {}
     picked = outfit if outfit in outfits and outfit != BY_ROLE else ""
+    if outfit and outfit not in outfits and str(outfit).strip().lower() not in NOTHING_PICKED:
+        picked = outfit                                          # typed in by hand: that is what it wears
     wear = picked or (str(spr.get("outfit") or "") if dressed else
                       str(roles(settings)[role].get("outfit") or "") if role else "")
     major, minor = (col.get("major", ""), col.get("minor", "")) if col else ("", "")
@@ -1327,8 +797,9 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     #                                                              bare_races is five races long - the race's own
     #                                                              words are the better test
 
-    if wear and (picked or not (spirit or beast)):
-        worn_ = outfit_text(settings, wear, gender, major, minor if minor != major else "")
+    free_wear = bool(wear) and wear not in outfits and str(wear).strip().lower() not in NOTHING_PICKED
+    if wear and (picked or free_wear or not (spirit or beast)):
+        worn_ = str(wear) if free_wear else outfit_text(settings, wear, gender, major, minor if minor != major else "")
         cold_ = str(settings.get("outfit_cold") or "")           # Icewind Dale: the cold goes on the clothes a
         if worn_ and cold_:                                      # creature actually wears, so an elemental, a
             worn_ += ", " + cold_                                # dragon or an empty suit of plate is left out
@@ -1337,17 +808,18 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
         parts.append(col["metal"] + " buckles and clasps")       # "fittings" painted plate armor. Only on
     #                                                              something that wears clothes: a mephit, a wolf
     #                                                              or a spirit has nothing to buckle
-    look_txt = (settings.get("look_terms") or {}).get(look, "") if look else ""
+    look_txt = term(settings, "look_terms", look)
     if gender == "female" and look_txt:                      # the looks were written for men: a woman keeps
         look_txt = _no_facial_hair(look_txt)                 # the lines and the gray, not the beard
-    mood_txt = str((settings.get("mood_terms") or {}).get(mood, "")) if mood else ""
-    scar_txt = str((settings.get("scar_terms") or {}).get(scars or ("" if child else str(settings.get("scar_default") or "")), ""))
-    grime_txt = str((settings.get("grime_terms") or {}).get(grime or ("" if child else str(settings.get("grime_default") or "")), ""))
+    mood_txt = term(settings, "mood_terms", mood)
+    scar_txt = term(settings, "scar_terms", scars or ("" if child else str(settings.get("scar_default") or "")))
+    grime_txt = term(settings, "grime_terms", grime or ("" if child else str(settings.get("grime_default") or "")))
     if not manlike and covered:                              # a gnoll's fur, a spectre's mist: no skin to mark
         scar_txt = grime_txt = ""
-    for t in (mood_txt, grime_txt, scar_txt, look_txt):                           # right after the race, not at the end: Flux
-        if t:                                                # weighs the front of a prompt hardest, and a scar
-            parts.insert(1, t)                               # said last is mostly not painted at all
+    for t in (mood_txt, grime_txt, scar_txt, look_txt):      # near the front, not at the end: Flux weighs the
+        if t:                                                # front of a prompt hardest, and a scar said last is
+            parts.insert(feat_at + 1, t)                     # mostly not painted at all. Behind the drawn face,
+    #                                                          which is what tells one creature from another
     return subject, ", ".join(p for p in parts if p)
 
 
@@ -1501,7 +973,7 @@ def build_prompt(settings: dict, subject: str, character: str, extra: str = "", 
 
 # ------------------------------------------------------------------------------------------- engine
 _DECK_LOCK = threading.Lock()
-_FACE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+_FACE_EXT = (".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp")   # .jfif is a JPEG under another name
 
 
 def bank_root(settings: dict) -> Path:
@@ -1852,9 +1324,32 @@ def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]
         sex = "male"
     try:
         got = [f for f in d.iterdir() if f.suffix.lower() in _FACE_EXT and (not sex or f.stem.startswith(sex + "_"))]
-        return random.choice(got).read_bytes() if got else None
+        if not got:
+            return None
+        raw = random.choice(got).read_bytes()
     except OSError:
         return None
+    return _wider(raw, float((settings.get("face_bank") or {}).get("body_wide", 1.0))) if sex == "female" else raw
+
+
+def _wider(data: bytes, by: float) -> bytes:
+    """A body picture stretched sideways and cropped back to its own size, so the shoulders under the face are
+    broader. The women's bodies are painted on a narrow bodice, which left a head too big for what it sat on -
+    and widening the body is the one way to mend that without making the head smaller."""
+    if by <= 1.0:
+        return data
+    try:
+        import io as _io
+        from PIL import Image
+        im = Image.open(_io.BytesIO(data)).convert("RGB")
+        w, h = im.size
+        big = im.resize((max(w + 2, int(w * by)), h), Image.LANCZOS)
+        off = (big.size[0] - w) // 2
+        out = _io.BytesIO()
+        big.crop((off, 0, off + w, h)).save(out, "PNG")
+        return out.getvalue()
+    except Exception:  # noqa: BLE001 - the plain body is better than none
+        return data
 
 
 def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, beard: bool = False,
