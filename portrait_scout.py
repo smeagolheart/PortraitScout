@@ -4575,6 +4575,38 @@ def run_gui() -> None:
             state["pool_who"] = by
         return state["pool_who"]                                     # type: ignore[return-value]
 
+    def pool_by_cre() -> Dict[str, List[Path]]:
+        """The spare pictures, filed under the creature file each was made for. Built once from the same
+        reading of the folder the pool itself uses, so a card can ask what its bunch has spare."""
+        if state.get("pool_files") is None:
+            state["pool_files"] = spare_pictures(pool_folder(), pool_used())
+        if state.get("pool_by_cre") is None or state.get("pool_by_cre_src") is not state["pool_files"]:
+            by_: Dict[str, List[Path]] = {}
+            for q_ in (state["pool_files"] or []):                   # type: ignore[union-attr]
+                c_ = made_from(q_.name)
+                if c_:
+                    by_.setdefault(c_, []).append(q_)
+            state["pool_by_cre"], state["pool_by_cre_src"] = by_, state["pool_files"]
+        return state["pool_by_cre"]                                  # type: ignore[return-value]
+
+    def bunch_kin(r: dict) -> Set[str]:
+        """The creature files of the others this one was decloned from: its own are left out."""
+        par = r.get("_parent")
+        if not par:
+            return set()
+        mine_ = {str(c_).upper() for c_ in (r.get("cre_list") or [])}
+        kin_ = {str(c_).upper() for p_ in (par.get("parts") or []) for c_ in (p_.get("cre_list") or [])}
+        return kin_ - mine_
+
+    def bunch_lends(r: dict) -> List[Path]:
+        """What the rest of the bunch has spare: ten faces made on one slave are there to be dealt out to the
+        other slaves, so the card says how many are waiting instead of leaving them in the pool unnoticed."""
+        kin_ = bunch_kin(r)
+        if not kin_:
+            return []
+        by_ = pool_by_cre()
+        return [q_ for c_ in sorted(kin_) for q_ in by_.get(c_, [])]
+
     def pool_list() -> List[Path]:
         """Everything spare, narrowed by the search box and the two pickers."""
         if state.get("pool_files") is None:
@@ -5718,10 +5750,12 @@ def run_gui() -> None:
         auto_counts()
 
     def pool_chooser(parent: object, mine: Tuple[str, str], on_take: Callable[[Path], None],
-                     say: Callable[[str], None]) -> None:
+                     say: Callable[[str], None], kin: "Optional[Set[str]]" = None) -> None:
         """Take one of the spare pictures already made (Propose and the Auto view). The ones made for a creature of
-        the same race and sex come first. on_take gets the picture chosen; say reports."""
+        the same race and sex come first, and for a decloned creature the rest of its own bunch come first of all.
+        on_take gets the picture chosen; say reports."""
         generic = not any(mine)
+        kin = {str(c).upper() for c in (kin or set())}
         spare = list(spare_pictures(pool_folder(), pool_used()))
         if not spare:
             say("There are no spare pictures yet. Generate some, and the ones you do not use land here.")
@@ -5749,6 +5783,23 @@ def run_gui() -> None:
             cb_.pack(side="right")
             tooltip(cb_, "Show only the pictures made for a creature of the same race and sex, which is "
                          "who is in them.")
+        kinfit = lambda q: made_from(q.name) in kin                  # noqa: E731
+        bunch = tk.BooleanVar(value=bool(kin) and any(kinfit(q) for q in spare))
+        find_ = tk.StringVar()
+        bar2_ = ttk.Frame(w, padding=(10, 6, 10, 0))
+        bar2_.pack(fill="x")
+        ttk.Label(bar2_, text="Find:").pack(side="left")
+        find_e = ttk.Entry(bar2_, textvariable=find_, width=24)
+        find_e.pack(side="left", padx=(4, 2))
+        tooltip(find_e, "Narrow these by name: the creature a picture was made for, its file name, or the "
+                        "mod folder it sits in. Enter searches; Esc closes the window.")
+        ttk.Button(bar2_, text="Clear", width=6,
+                   command=lambda: (find_.set(""), fill())).pack(side="left", padx=(0, 10))
+        kb_ = ttk.Checkbutton(bar2_, text="Only this bunch", variable=bunch)
+        if kin:
+            kb_.pack(side="left")
+            tooltip(kb_, "Show only what was made for the other creatures this one was decloned from - the "
+                         "spare faces of its own bunch, to deal out one each.")
         def pick_turn(d: int, to: Optional[int] = None) -> None:
             lot_ = all_spare()
             last_ = max(0, (len(lot_) - 1) // PICK_PAGE)
@@ -5800,7 +5851,14 @@ def run_gui() -> None:
         page_ = {"n": 0}                                             # once take an age
 
         def all_spare() -> List[Path]:
-            return [q for q in spare if fit(q)] if only.get() else list(spare)
+            out_ = [q for q in spare if kinfit(q)] if (kin and bunch.get()) else list(spare)
+            if only.get() and not (kin and bunch.get()):             # the bunch is the narrower of the two
+                out_ = [q for q in out_ if fit(q)]
+            look_ = find_.get().strip().casefold()
+            if look_:
+                out_ = [q for q in out_ if look_ in q.name.casefold() or look_ in made_for(q.name).casefold()
+                        or look_ in q.parent.name.casefold()]
+            return out_
 
         def shown() -> List[Path]:
             lot_ = all_spare()
@@ -5908,10 +5966,15 @@ def run_gui() -> None:
 
         def key(e: object) -> str:
             """Arrows move, Space ticks, Enter uses it, Delete deletes the ticked ones (or this one)."""
+            ks = getattr(e, "keysym", "")
+            if w.focus_get() is find_e:                              # typing in Find: Enter searches, and the
+                if ks in ("Return", "KP_Enter"):                     # arrows belong to the box being typed in
+                    fill()
+                    return "break"
+                return ""
             n_ = len(cur["cells"])
             if not n_:
                 return "break"
-            ks = getattr(e, "keysym", "")
             step = {"Left": -1, "Right": 1, "Up": -5, "Down": 5, "Prior": -15, "Next": 15}.get(ks)
             if step is not None:
                 cur["i"] = max(0, min(n_ - 1, cur["i"] + step))
@@ -5938,6 +6001,8 @@ def run_gui() -> None:
         for ks_ in ("Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "space", "Return", "KP_Enter", "Delete"):
             w.bind(f"<{ks_}>", key)
         cb_.config(command=fill)
+        kb_.config(command=fill)
+        find_e.bind("<KeyRelease>", lambda e: fill())
         wheel_over(cv, cv)
         wheel_over(w, cv)
         fill()
@@ -5969,7 +6034,8 @@ def run_gui() -> None:
             auto_place(r)
             auto_counts()
             auto_status(f"{q.name} added to {r['name']}'s card from the pool.")
-        pool_chooser(root, (str(r.get("race") or ""), str(r.get("sex") or "")), take, auto_status)
+        pool_chooser(root, (str(r.get("race") or ""), str(r.get("sex") or "")), take, auto_status,
+                     bunch_kin(r))
 
     def auto_menu(e: object, r: dict, what: str) -> None:
         """Right-click on a picture in the Auto view."""
@@ -6088,9 +6154,18 @@ def run_gui() -> None:
             sb_ = ttk.Button(crop_, text="\u2714 Set crop", command=lambda: auto_lock(r, True))
             sb_.pack(fill="x", pady=(2, 0))
             tooltip(sb_, "Lock this crop in and show the pictures cut as the portrait will be. Edit crop undoes it.")
-        rb = ttk.Button(bb, text="Reroll", command=lambda: auto_reroll(r))
-        rb.pack(fill="x")
+        rr_ = tk.Frame(bb, bg=CARD)                                  # Reroll and the pool share a line: the
+        rr_.pack(fill="x")                                           # column is only so tall
+        rb = ttk.Button(rr_, text="Reroll", width=7, command=lambda: auto_reroll(r))
+        rb.pack(side="left", expand=True, fill="x")
         tooltip(rb, "Throw these away and make new ones. The one picked now stays picked until you click another.")
+        lends_ = len(bunch_lends(r))
+        pb_ = ttk.Button(rr_, text=f"Pool ({lends_})" if lends_ else "Pool", width=7,
+                         command=lambda: auto_from_pool(r))
+        pb_.pack(side="left", expand=True, fill="x", padx=(2, 0))
+        tooltip(pb_, ("The " + f"{lends_} spare picture(s) made for the other creatures this one was decloned "
+                      "from, to take one of. " if lends_ else "Take one of the spare pictures already made. ")
+                + "Anything generated and not used is spare, whoever it was made for.")
         ob = ttk.Button(bb, text="Open in Propose", command=lambda: auto_open(r))
         ob.pack(fill="x", pady=2)
         tooltip(ob, "Work on this one by hand: its description, style, touch-ups. The pictures are there too.")
@@ -6539,6 +6614,9 @@ def run_gui() -> None:
         if "was" not in ent:                                         # its proposal from before the batch: shown as
             ent["was"] = str(props.get(rowkey(r)) or "")             # Keep, and kept until a pick is applied
         ent.setdefault("paths", []).append(path)
+        if state.get("pool_files") is not None:                      # the rest of a decloned bunch can take it
+            state["pool_files"].append(Path(path))                   # type: ignore[union-attr]
+            state["pool_by_cre"] = None                              # without the folder being read again
         if words_:                                                   # so "Use this face" in Propose brings it back
             vw_ = st.setdefault("vary_words", {})
             vw_[Path(path).name] = words_                            # type: ignore[index]
