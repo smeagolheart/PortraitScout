@@ -12123,6 +12123,27 @@ def run_gui() -> None:
         if not res or not rows:
             messagebox.showinfo("Portrait Scout", "No portraits proposed yet. Use 'Propose portrait...' on a gallery card first.")
             return
+        #                        The game has one portrait field per creature file. Two rows can name the same
+        #                        file - a creature with a conversation of its own that also answers a shared one,
+        #                        a stock file used for several people - and then the installer writes one picture
+        #                        over the other with nothing said. Better to hear it here than to wonder later.
+        claims: Dict[str, List[Tuple[str, str]]] = {}
+        for r in rows:
+            for c_ in (r.get("cre_list") or []):
+                claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[rowkey(r)]))
+        clash = {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_ in v}) > 1}
+        if clash:
+            said = [f"{c_}: " + "; ".join(f"{n_} wants {Path(p_).name[:30]}" for n_, p_ in v[:3])
+                    for c_, v in sorted(clash.items())[:8]]
+            if not messagebox.askyesno(
+                    "Portrait Scout",
+                    f"{len(clash):,} creature file(s) here are claimed by two creatures at once, each wanting a "
+                    "different picture. The game keeps one portrait per file, so the installer writes one over "
+                    "the other and the loser goes quietly:\n\n" + "\n".join(said)
+                    + (f"\n...and {len(clash) - 8:,} more" if len(clash) > 8 else "")
+                    + "\n\nPoint both at the same picture to settle it, or export anyway and let the last one "
+                      "win.\n\nExport anyway?", parent=root):
+                return
         d, ship_lent, take_stock = ask_mod_folder(str(res["mod"]))   # type: ignore[index]
         if not d:
             return
