@@ -2936,7 +2936,38 @@ LORE_WORDS = re.compile(r"\b(son|daughter|brother|sister|mother|father|wife|husb
                         r"rumou?r|romance|subplot|chapter|spoiler)\b", re.I)
 
 
-def guide_look(text: str) -> str:
+GUIDE_TESTS = (                                                      # claim, what the sprite must (not) say
+    (r"\b(portly|fat|obese|plump|rotund|heavy-?set|corpulent|pot-?bellied)\b", "FAT", True),
+    (r"\b(thin|slender|gaunt|lean|skinny|wiry|slight|scrawny)\b", "FAT", False),
+    (r"\b(child|boy|girl|infant|toddler)\b", "CHILD", True),
+    (r"\b(mage|wizard|sorcer\w+|spellbook|wizardly)\b", "MAGE|SORCER|CLERIC|DRUID|MONK|NOBLE|PEASANT", True),
+    (r"\b(plate|chain ?mail|knight|heavy armou?r|full armou?r)\b",
+     "FIGHTER|BARBARIAN|PALADIN|SOLDIER|GUARD|NOBLE", True),
+)
+GUIDE_SHE = re.compile(r"\b(woman|lady|matron|maiden|girl|she|her|hers|mother|wife|daughter|sister)\b", re.I)
+GUIDE_HE = re.compile(r"\b(man|lord|sir|fellow|lad|he|his|him|father|husband|son|brother)\b", re.I)
+
+
+def guide_fits(clause: str, anim: str, sex: str) -> bool:
+    """Whether the sprite walking around bears a guide's claim out. The animation is the one thing in the game
+    that can check a guide nobody has played: Gohar's sprite is a FAT_MAN, so "portly tavern keeper" is true,
+    and a creature on an ordinary sprite called portly is not. Only the few claims a sprite really settles are
+    tested; anything it cannot see is let through."""
+    up = str(anim or "").upper().replace(" ", "_")
+    if not up:
+        return True
+    for claim, wants, must in GUIDE_TESTS:
+        if re.search(claim, clause, re.I) and bool(re.search(wants, up)) is not must:
+            return False
+    low = str(sex or "").strip().casefold()
+    if low == "male" and GUIDE_SHE.search(clause) and not GUIDE_HE.search(clause):
+        return False
+    if low == "female" and GUIDE_HE.search(clause) and not GUIDE_SHE.search(clause):
+        return False
+    return True
+
+
+def guide_look(text: str, anim: str = "", sex: str = "", dropped: Optional[List[str]] = None) -> str:
     """What a guide's notes column is worth to a painter, and nothing else.
 
     A line like "Elderly woman, grieving over her cat Loki" is half description and half story. The story half
@@ -2948,6 +2979,10 @@ def guide_look(text: str) -> str:
     for bit in re.split(r"[;,]|(?<=[a-z])\.\s", str(text or "")):
         bit = SCENE_TAIL.split(LORE_TAIL.split(bit.strip())[0])[0].strip(" .;,")
         if not bit or LORE_WORDS.search(bit) or not LOOKS_LIKE.search(bit):
+            continue
+        if not guide_fits(bit, anim, sex):                           # the sprite says otherwise, and the sprite
+            if dropped is not None:                                  # is the game itself
+                dropped.append(bit)
             continue
         out.append(bit[:1].lower() + bit[1:])
     seen: Dict[str, int] = {}
@@ -8098,6 +8133,7 @@ def run_gui() -> None:
         missed: List[str] = []
         wrote: List[List[str]] = []                                  # exactly what this import put in, so it
         #                                                              can be taken back out again untouched
+        denied: List[str] = []                                       # claims the creature's sprite contradicts
         for line in lines:
             nm_ = cell(line, "name")
             who = None
@@ -8117,8 +8153,11 @@ def run_gui() -> None:
                 note["class"] = role_
                 wrote.append([key_, "class", "", role_])
                 roles += 1
-            look_ = guide_look(cell(line, "look"))                   # the appearance words only: a guide's story
-            if look_ and not note.get("look"):                       # half is what a picture takes too literally
+            shed: List[str] = []                                     # the appearance words only, and only the
+            look_ = guide_look(cell(line, "look"), str(who.get("anim") or ""), str(who.get("sex") or ""), shed)
+            for bit_ in shed:                                        # ones the creature's own sprite bears out
+                denied.append(f"{who.get('name') or nm_}: \"{bit_}\" - sprite is {who.get('anim') or 'unknown'}")
+            if look_ and not note.get("look"):
                 note["look"] = look_
                 wrote.append([key_, "look", "", look_])
                 looks += 1
@@ -8141,6 +8180,11 @@ def run_gui() -> None:
                "file carries none. Of the notes column only the words about how someone looks were kept - who "
                "their mother is, what they are hiding from and the name of their cat were dropped, since a "
                "picture paints whatever it is given.\n\nUndo import puts all of this back as it was.")
+        if denied:
+            say += (f"\n\n{len(denied):,} claim(s) were thrown out because the creature's own sprite says "
+                    "otherwise:\n" + "\n".join(denied[:10]))
+            if len(denied) > 10:
+                say += f"\n...and {len(denied) - 10:,} more"
         if missed:
             say += f"\n\nNo creature here is called: {', '.join(missed[:12])}"
             if len(missed) > 12:
