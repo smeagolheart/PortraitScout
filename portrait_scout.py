@@ -715,6 +715,12 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
                 g.setdefault("via", {}).update(r.get("via", {}))
                 g["found"] = g["found"] or r["found"]
                 g["cres"] += [c for c in r["cres"] if c not in g["cres"]]
+                had_ = {i["cre"] for i in (g.get("_infos") or [])}   # the creature files come over, and what is
+                g.setdefault("_infos", []).extend(                   # known about them must come with them:
+                    i for i in (r.get("_infos") or []) if i["cre"] not in had_)   # Declone builds a row per
+                #                                                      creature out of _infos, so one left behind
+                #                                                      here could never be given a portrait of
+                #                                                      its own and quietly missed the exported mod
                 for f in ("large", "small"):
                     for v in r[f].split("/"):
                         if v and v.upper() not in (x.upper() for x in g[f].split("/")):
