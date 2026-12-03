@@ -62,6 +62,38 @@ def shown_sex(sex: object) -> str:
     s = str(sex or "")
     return "" if s.lower() == "neither" else s
 RACE_FALLBACK = {1: "Human", 2: "Elf", 3: "Half-Elf", 4: "Dwarf", 5: "Halfling", 6: "Gnome", 7: "Half-Orc", 183: "Tiefling"}
+# A creature's race byte is as much a rules flag as a description - what turns undead bites on, what a spell
+# counts as kin. Icewind Dale's barbarians are filed as SKELETON and a shelf of Icewind Dale II's monks as
+# GOLEM, while the sprite walking around is plainly a man. A portrait has to match the sprite, so these race
+# words give way to it. Races that really do wear a person's shape - a demon in an elf's body, a doppelganger,
+# an animal - are left alone, because there the race is the truth and the sprite is the disguise.
+RULES_RACES = {"SKELETON", "GHOUL", "ZOMBIE", "UNDEAD", "DEAD"}      # undead flags, worn by the living
+PERSON_SPRITE = re.compile(r"BARBARIAN|FIGHTER|MAGE|THIEF|CLERIC|MONK|BARD|DRUID|RANGER|PALADIN|SORCERER"
+                           r"|PEASANT|NOBLE|TOWNSPERSON|HUMAN|ELF|DWARF|HALFLING|GNOME")
+NOT_ALIVE = re.compile(r"STATIC|DOOM|BATTLE|HORROR|GOLEM|STATUE|SKELET|ZOMBIE|GHOUL|GHOST|WRAITH|SHADE|MUMMY"
+                       r"|LICH|SPIRIT|REVENANT|BONE")                # a sprite, or a name, that is not a living
+SPRITE_RACES = (("HALFORC", "Half-Orc"), ("HALFELF", "Half-Elf"), ("HALFLING", "Halfling"), ("DWARF", "Dwarf"),
+                ("GNOME", "Gnome"), ("ELF", "Elf"), ("HUMAN", "Human"))
+
+
+def race_for_look(race_word: str, anim_name: str, called: str = "") -> str:
+    """The race a portrait should be painted as.
+
+    A creature's race byte is as much a rules flag as a description - what turns undead works on, what a spell
+    counts as kin - and the game sets it loosely. Icewind Dale's Elk Tribe warriors are filed as SKELETON and a
+    row of duergar commoners as GHOUL, while the sprite walking around is plainly a living man. The portrait has
+    to match what the player sees, so an undead flag gives way to a living person's sprite. Everything else is
+    left alone: a golem, a doom guard or an animated statue borrowing a man's sprite really is a construct, and
+    a creature whose own name says skeleton or ghost is taken at its word."""
+    if str(race_word or "").upper().replace("-", "").replace(" ", "_") not in RULES_RACES:
+        return race_word
+    up = str(anim_name or "").upper().replace(" ", "_")
+    if not PERSON_SPRITE.search(up) or NOT_ALIVE.search(up) or NOT_ALIVE.search(str(called or "").upper()):
+        return race_word                                             # a skeleton with a skeleton's sprite, an
+    flat = up.replace("_", "")                                       # animated suit of armor, the Bone Golem
+    return next((nice_ for word, nice_ in SPRITE_RACES if word in flat), "Human")
+
+
 Progress = Callable[[str], None]
 
 # ---- .CRE (creature) file layout -------------------------------------------------------------
@@ -637,8 +669,10 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     def look_of(c: dict) -> dict:
         """How one creature file looks: race, gender, animation and the colors it is painted in."""
         an = anim_ids.get(c["anim"]) or anim_ids.get(c["anim"] & 0xFF00) or ""
-        return {"race": nice(race_ids.get(c["race"], ""))
-                        or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else ""),
+        said = nice(race_ids.get(c["race"], "")) \
+            or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else "")
+        shown = race_for_look(said, an, strip_name(c["long"]) or strip_name(c["short"]))
+        return {"race": shown, "race_was": said if shown != said else "",
                 "sex": SEX_NAMES.get(c["sex"], ""),
                 "anim": nice(an) or (f"0x{c['anim']:04X}" if c["anim"] else ""),
                 "colors": creature_colors(c.get("colors") or [], pal, rsets, str(c.get("cre") or ""))}
@@ -1740,9 +1774,11 @@ def analyze_source(game_dir: str, mod_dir: str, merge_names: bool = False, progr
             r["_guess_port"] = True
         if infos and not r["race"]:
             c = infos[0]
-            r["race"] = nice(race_ids.get(c["race"], "")) or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else "")
-            r["sex"] = SEX_NAMES.get(c["sex"], "")
+            said = nice(race_ids.get(c["race"], "")) or RACE_FALLBACK.get(c["race"], f"race {c['race']}" if c["race"] else "")
             an = (anim_ids.get(c["anim"]) or anim_ids.get(c["anim"] & 0xFF00) or "") if c["anim"] else ""
+            r["race"] = race_for_look(said, an, str(r.get("name") or ""))
+            r["race_was"] = said if r["race"] != said else ""
+            r["sex"] = SEX_NAMES.get(c["sex"], "")
             r["anim"] = nice(an) or (f"0x{c['anim']:04X}" if c["anim"] else "")
             if pal_ and c.get("colors"):
                 r["colors"] = creature_colors(c.get("colors") or [], pal_, rsets_, str(c.get("cre") or ""))
@@ -1790,8 +1826,10 @@ def analyze_source(game_dir: str, mod_dir: str, merge_names: bool = False, progr
             one = _snapshot(g)
             one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
             an_ = (anim_ids.get(cc["anim"]) or anim_ids.get(cc["anim"] & 0xFF00) or "") if cc["anim"] else ""
-            one["race"] = nice(race_ids.get(cc["race"], "")) or RACE_FALLBACK.get(
+            said_ = nice(race_ids.get(cc["race"], "")) or RACE_FALLBACK.get(
                 cc["race"], f"race {cc['race']}" if cc["race"] else "")
+            one["race"] = race_for_look(said_, an_, str(one.get("name") or ""))
+            one["race_was"] = said_ if one["race"] != said_ else ""
             one["sex"] = SEX_NAMES.get(cc["sex"], "")
             one["anim"] = nice(an_) or (f"0x{cc['anim']:04X}" if cc["anim"] else "")
             if pal_ and cc.get("colors"):
@@ -2879,6 +2917,42 @@ GUIDE_COLS = {                                                       # header wo
     "skin": ("skin", "scale", "fur", "complexion"),
     "major": ("clothing", "clothes", "armor", "armour", "outfit", "garb"),
 }
+
+
+LOOKS_LIKE = re.compile(
+    r"\b(hair|beard|moustache|mustache|eyes?|skin|face|facial|features?|complexion|scar|scarred|tattoo|bald|"
+    r"balding|build|burly|stout|portly|fat|thin|lean|gaunt|tall|short|broad|muscular|old|elderly|aged|young|"
+    r"youthful|middle-aged|wrinkl\w*|weathered|wind-burned|ruddy|pale|dark|fair|armou?r|armou?red|mail|plate|"
+    r"robes?|tunic|cloak|cowl|hood|helm|attire|dress|dressed|clothe\w*|garb|rags|apron|leathers?|furs?|jewel\w*|"
+    r"amulet|circlet|crown|eyepatch|injured|wounded|bandaged|limp|maimed|blind|grim|stern|angry|panicked|"
+    r"frightened|afraid|worried|grieving|weary|tired|cheerful|smiling|haughty|proud|noble|regal|filthy|dirty|"
+    r"grimy|clean|sailor|soldier|priest\w*|merchant|miner|smith|guard|captain|knight|mage|wizard|monk)\b",
+    re.I)
+LORE_TAIL = re.compile(r"\s+(?:of|over|about|for|to|with|by|named|called|at|in|during|near)\s+"
+                       r"(?=[A-Z]|(?:his|her|their|the)\s+\w+\s+[A-Z])")
+SCENE_TAIL = re.compile(r"\s+(?:from|about|fleeing|hiding|escaping|guarding|searching|waiting|looking)\s")
+LORE_WORDS = re.compile(r"\b(son|daughter|brother|sister|mother|father|wife|husband|cousin|uncle|aunt|nephew|"
+                        r"niece|relative|kin|widow|orphan|quest|dialogue|dialog|conversation|implied|epithet|"
+                        r"rumou?r|romance|subplot|chapter|spoiler)\b", re.I)
+
+
+def guide_look(text: str) -> str:
+    """What a guide's notes column is worth to a painter, and nothing else.
+
+    A line like "Elderly woman, grieving over her cat Loki" is half description and half story. The story half
+    is what a picture must not take literally - ask for the cat and the cat is painted - and it is also the
+    half most likely to be wrong in a guide nobody has checked against the game. So each clause is cut at the
+    point it turns into somebody else's name, and kept only if what is left says something about how this
+    person looks."""
+    out: List[str] = []
+    for bit in re.split(r"[;,]|(?<=[a-z])\.\s", str(text or "")):
+        bit = SCENE_TAIL.split(LORE_TAIL.split(bit.strip())[0])[0].strip(" .;,")
+        if not bit or LORE_WORDS.search(bit) or not LOOKS_LIKE.search(bit):
+            continue
+        out.append(bit[:1].lower() + bit[1:])
+    seen: Dict[str, int] = {}
+    kept = [b for b in out if not seen.get(b.casefold()) and not seen.update({b.casefold(): 1})]
+    return ", ".join(kept)[:140]
 
 
 def guide_rows(path: str) -> List[List[str]]:
@@ -6236,8 +6310,13 @@ def run_gui() -> None:
         tooltip(nm_lab, "Click: copy the name. Right-click: ignore it, keep a borrowed face, and copy the name, "
                         "the creature file or the dialog for NearInfinity" + (f" ({cre_})." if cre_ else "."))
         sub = " ".join(x for x in (shown_sex(r.get("sex")).title(), str(r.get("race") or "").title()) if x)
-        tk.Label(info, text=(sub + "\n" if sub else "") + str(r.get("anim") or ""), bg=CARD, fg="#555",
-                 wraplength=145, justify="left", anchor="w").pack(fill="x")
+        sub_lab = tk.Label(info, text=(sub + "\n" if sub else "") + str(r.get("anim") or ""), bg=CARD, fg="#555",
+                           wraplength=145, justify="left", anchor="w")
+        sub_lab.pack(fill="x")
+        if r.get("race_was"):                                        # the file's race is a rules flag here, not
+            tooltip(sub_lab, f"The creature file says {r['race_was']}, which the game uses for its rules - what "
+                             "turns undead works on, what counts as kin. The sprite walking around is a "
+                             f"{str(r.get('race') or '').lower()}'s, and that is what a portrait has to match.")
         meta_ = tk.Frame(info, bg=CARD)                              # the files and the line count share a
         meta_.pack(fill="x", pady=(1, 5))                            # line: the column is only so tall
         cl_ = list(r.get("cre_list") or [])                          # a row can stand for a dozen creature
@@ -8017,6 +8096,8 @@ def run_gui() -> None:
         first = lambda v: re.split(r"\s*[/(,]", v, 1)[0].strip().casefold()          # noqa: E731  "Navy / Brown"
         hit = roles = looks = colors = 0
         missed: List[str] = []
+        wrote: List[List[str]] = []                                  # exactly what this import put in, so it
+        #                                                              can be taken back out again untouched
         for line in lines:
             nm_ = cell(line, "name")
             who = None
@@ -8034,13 +8115,12 @@ def run_gui() -> None:
             role_ = cell(line, "role")
             if role_ and not note.get("class"):
                 note["class"] = role_
+                wrote.append([key_, "class", "", role_])
                 roles += 1
-            look_ = cell(line, "look").rstrip(".")
-            if len(look_) > 120:                                     # a guide line can run on into who someone's
-                cut_ = max(look_.rfind(",", 0, 120), look_.rfind(";", 0, 120))   # mother is: keep the first
-                look_ = look_[:cut_] if cut_ > 40 else look_[:120].rsplit(" ", 1)[0]   # clauses, which describe
-            if look_ and not note.get("look"):
-                note["look"] = look_[:1].lower() + look_[1:]
+            look_ = guide_look(cell(line, "look"))                   # the appearance words only: a guide's story
+            if look_ and not note.get("look"):                       # half is what a picture takes too literally
+                note["look"] = look_
+                wrote.append([key_, "look", "", look_])
                 looks += 1
             own = who.get("colors") or {}
             cols_ = note.setdefault("colors", {})
@@ -8048,21 +8128,62 @@ def run_gui() -> None:
                 val = first(cell(line, what))
                 if val and not cols_.get(slot) and not str(own.get(slot) or "").strip():
                     cols_[slot] = val                                # only where the creature file says nothing
+                    wrote.append([key_, "colors", slot, val])
                     colors += 1
             if not cols_:
                 note.pop("colors", None)
+        st.setdefault("guide_undo", {})[str(res_["mod"])] = wrote    # type: ignore[index]
         save_settings(st)
         refresh()
         say = (f"{hit:,} of {len(lines):,} line(s) matched a creature.\n\n"
-               f"Filled in: {roles:,} role(s), {looks:,} look(s), {colors:,} color(s).\n"
+               f"Filled in: {roles:,} role(s), {looks:,} look(s), {colors:,} color(s).\n\n"
                "Anything you had already picked was left alone, and a color was only taken where the creature "
-               "file carries none.")
+               "file carries none. Of the notes column only the words about how someone looks were kept - who "
+               "their mother is, what they are hiding from and the name of their cat were dropped, since a "
+               "picture paints whatever it is given.\n\nUndo import puts all of this back as it was.")
         if missed:
             say += f"\n\nNo creature here is called: {', '.join(missed[:12])}"
             if len(missed) > 12:
                 say += f" and {len(missed) - 12:,} more"
         messagebox.showinfo("Portrait Scout", say, parent=root)
         status.set(f"Guide: {hit:,} creature(s) matched, {len(missed):,} not found.")
+
+    def undo_notes() -> None:
+        """Take back exactly what the last import wrote - and only where it has not been changed since."""
+        res_ = state["res"]
+        mod_ = str(res_["mod"]) if res_ else ""
+        wrote = (st.get("guide_undo") or {}).get(mod_) or []          # type: ignore[union-attr]
+        if not wrote:
+            messagebox.showinfo("Portrait Scout", "Nothing was imported for this mod, or it has been undone "
+                                "already.", parent=root)
+            return
+        notes = st.setdefault("portrait_notes", {}).setdefault(mod_, {})
+        back = kept_ = 0
+        for key_, field, slot, val in wrote:
+            note = notes.get(key_) or {}
+            if field == "colors":
+                cols_ = note.get("colors") or {}
+                if str(cols_.get(slot) or "") == val:
+                    cols_.pop(slot, None)
+                    back += 1
+                elif cols_.get(slot):
+                    kept_ += 1
+                if not cols_:
+                    note.pop("colors", None)
+            elif str(note.get(field) or "") == val:
+                note.pop(field, None)
+                back += 1
+            elif note.get(field):
+                kept_ += 1
+            if note is not None and not {k_ for k_ in note if k_ != "whose"}:
+                notes.pop(key_, None)                                 # nothing left of it but the stamp
+        st.setdefault("guide_undo", {})[mod_] = []                    # type: ignore[index]
+        save_settings(st)
+        refresh()
+        messagebox.showinfo("Portrait Scout", f"Took back {back:,} thing(s) the guide filled in."
+                            + (f" {kept_:,} were changed by hand since and were left as they are." if kept_ else ""),
+                            parent=root)
+        status.set(f"Guide: {back:,} thing(s) taken back.")
 
     def setup_window() -> None:
         """The setup steps and their download links, on their own, for when the Propose tab is not where you are."""
@@ -8114,6 +8235,10 @@ def run_gui() -> None:
         gbox.pack(fill="x", pady=(0, 10))
         ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
         ib_.pack(side="left")
+        ub_ = ttk.Button(gbox, text="Undo import", command=undo_notes)
+        ub_.pack(side="left", padx=(6, 0))
+        tooltip(ub_, "Take back exactly what the last import filled in for this mod. Anything you have changed "
+                     "by hand since is left as it is.")
         tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
                      "look, and keep it against each creature it names. The creature file still wins: a color "
                      "is taken only where the file has none, and your own picks are left alone.")
