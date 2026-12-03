@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import colorsys
 import json
 import os
 import hashlib
@@ -1211,6 +1212,132 @@ _BANK_LOOK = re.compile(r"\b(?!x)x\b")                             # nothing for
 #                                                                  ponytails are painted in by bank_fill
 
 
+_TAGS_CACHE: dict = {}
+
+
+def bank_tags(settings: dict) -> dict:
+    """What every face in the bank looks like, measured from the dataset's own parsing maps by
+    generator/bank_tools.py: hair color and length, facial hair, skin tone. Empty when the index has
+    not been built - bank_pick then deals blind, as it always did."""
+    root = bank_root(settings)
+    f = root / "_index" / "bank_tags.json"
+    try:
+        st = f.stat().st_mtime_ns
+    except OSError:
+        return {}
+    if _TAGS_CACHE.get("at") != st:
+        try:
+            _TAGS_CACHE.update(at=st, tags=json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return {}
+    return _TAGS_CACHE.get("tags") or {}
+
+
+_HAIR_WORDS = (
+    ("blonde", r"\b(blonde?(?:[- ]hair(?:ed)?)?|golden[- ]hair(?:ed)?|flaxen|straw[- ]colou?red|"
+               r"fair[- ]haired|yellow[- ]hair(?:ed)?)\b"),
+    ("red", r"\b(red[- ]hair(?:ed)?|redhead|ginger|auburn|copper[- ]hair(?:ed)?|russet[- ]hair(?:ed)?|"
+            r"rust[- ]hair(?:ed)?|fiery hair)\b"),
+    ("gray", r"\b(gr[ae]y[- ]hair(?:ed)?|white[- ]hair(?:ed)?|silver[- ]hair(?:ed)?|hoary|"
+             r"snowy[- ]hair(?:ed)?|gr[ae]ying|salt[- ]and[- ]pepper)\b"),
+    ("black", r"\b(black[- ]hair(?:ed)?|raven[- ]hair(?:ed)?|jet[- ]black hair|coal[- ]black hair)\b"),
+    ("brown", r"\b(brown[- ]hair(?:ed)?|chestnut[- ]hair(?:ed)?|brunette|mousy|dark[- ]brown hair)\b"),
+)
+_LONG_HAIR = re.compile(r"\b(long hair|long,? [a-z]+ hair|flowing hair|mane|braid|braids|braided|"
+                        r"plait|plaits|hair (?:falls|spills|hangs) |waist[- ]length|shoulder[- ]length)\b")
+_SHORT_HAIR = re.compile(r"\b(short hair|cropped|close[- ]cropped|shorn|buzzed|shaved head|bald)\b")
+_HAS_BEARD = re.compile(r"\b(beard|bearded|whisker|whiskers|stubble|moustache|mustache|goatee|"
+                        r"side[- ]whiskers|muttonchops)\b")
+_NO_BEARD = re.compile(r"\b(clean[- ]shaven|shaven|beardless|smooth[- ]chinned)\b")
+_OLDISH = re.compile(r"\b(old|elder|elderly|aged|ancient|venerable|wizened|grandmother|grandfather|"
+                     r"greybeard|graybeard)\b")
+_DARK_SKIN = re.compile(r"\b(dark[- ]skinned|brown[- ]skinned|black[- ]skinned|ebony|dusky|"
+                        r"deep brown skin|rashemi|calishite|chultan|turami)\b")
+_PALE_SKIN = re.compile(r"\b(pale|fair[- ]skinned|ashen|wan|milk[- ]white|pallid|northern)\b")
+
+
+def bank_wants(text: str) -> dict:
+    """The few things about a description that a photograph can actually settle before the painting
+    starts: hair color and length, facial hair, age in the hair, skin tone. Everything else is left
+    to the words."""
+    low = str(text or "").lower()
+    w: dict = {}
+    for name, pat in _HAIR_WORDS:
+        if re.search(pat, low):
+            w["hair"] = name
+            break
+    if "hair" not in w and _OLDISH.search(low):
+        w["hair"] = "gray"                                     # an old man with no color named is grey
+    if _LONG_HAIR.search(low):
+        w["long"] = True
+    elif _SHORT_HAIR.search(low):
+        w["long"] = False
+    if _NO_BEARD.search(low):
+        w["beard"] = False
+    elif _HAS_BEARD.search(low):
+        w["beard"] = True
+    if _DARK_SKIN.search(low):
+        w["dark"] = True
+    elif _PALE_SKIN.search(low):
+        w["dark"] = False
+    return w
+
+
+def bank_match(tag: dict, wants: dict) -> float:
+    """How well one measured face answers a description. Hair color counts most - it is the thing a
+    repaint fights hardest - then length, then the chin, then skin. A face that contradicts nothing
+    scores 0, so a bank with no index behaves exactly as before."""
+    if not tag or not tag.get("src"):
+        return 0.0
+    score = 0.0
+    if "hair" in wants:
+        score += 3.0 if bank_hair_color(tag) == wants["hair"] else -2.0
+    if "long" in wants:
+        long_ = float(tag.get("below") or 0.0) >= 0.02
+        score += 2.0 if long_ == wants["long"] else -1.5
+    if "beard" in wants:
+        has = (tag.get("bz") if tag.get("bz") is not None else 0.0) > 25
+        score += 2.0 if has == wants["beard"] else -1.5
+    if "dark" in wants:
+        skin = tag.get("skin") or [255, 255, 255]
+        dark = (sum(skin) / 3.0) < 110
+        score += 1.5 if dark == wants["dark"] else -1.0
+    return score
+
+
+def bank_hair_color(tag: dict) -> str:
+    """A measured hair color as one of the words bank_wants uses."""
+    hair = tag.get("hair") or (0, 0, 0)
+    r, g, b = [c / 255.0 for c in hair]
+    hue, _, sat = colorsys.rgb_to_hls(r, g, b)
+    hue *= 360.0
+    if float(tag.get("gray") or 0) > 0.72 and float(tag.get("val") or 0) > 95:
+        return "gray"
+    if float(tag.get("val") or 0) < 55:
+        return "black"
+    if 12 <= hue <= 45 and sat > 0.25 and float(tag.get("val") or 0) > 95:
+        return "blonde"
+    if hue < 22 and sat > 0.30:
+        return "red"
+    return "brown"
+
+
+def bank_best(tags: dict, group: str, deck: List[str], wants: dict) -> int:
+    """Which card to take off the deck. With nothing asked for, the top one - the deck is shuffled, so
+    that is the old blind deal. With something asked for, the best-answering card still in the deck,
+    which keeps the no-face-twice-until-all-are-dealt rule intact."""
+    if not wants or not tags or not deck:
+        return -1
+    best_i, best_s = len(deck) - 1, -1e9
+    for i in range(len(deck) - 1, -1, -1):
+        s_ = bank_match(tags.get(f"{group.replace('_', '/', 1)}/{deck[i]}") or {}, wants)
+        if s_ > best_s:
+            best_i, best_s = i, s_
+            if best_s >= 8.5:                                    # nothing could answer better
+                break
+    return best_i
+
+
 def bank_pick(settings: dict, race: str = "", text: str = "") -> Optional[Path]:
     """The next face from the bank for this race: its own folder if there is one, else human (a child only from a
     child folder). Dealt like cards from a shuffled deck, so no face comes back until all have been used.
@@ -1234,6 +1361,8 @@ def bank_pick(settings: dict, race: str = "", text: str = "") -> Optional[Path]:
         if not d.is_dir():
             continue
         with _DECK_LOCK:
+            tags_, nm_ = bank_tags(settings), nm                 # a face that already looks the part
+            wants_ = bank_wants(text) if tags_ else {}           # beats one the words have to repaint
             deck_f = root / f"deck_{nm}.json"
             try:
                 deck = [str(x) for x in json.loads(deck_f.read_text(encoding="utf-8"))]
@@ -1244,7 +1373,7 @@ def bank_pick(settings: dict, race: str = "", text: str = "") -> Optional[Path]:
                     deck = [f.name for f in d.iterdir() if f.is_file() and f.suffix.lower() in _FACE_EXT]
                     random.shuffle(deck)
                 while deck:
-                    name = deck.pop()
+                    name = deck.pop(bank_best(tags_, nm_, deck, wants_))
                     if (d / name).is_file():
                         try:
                             deck_f.write_text(json.dumps(deck), encoding="utf-8")
