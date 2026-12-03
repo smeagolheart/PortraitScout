@@ -1329,13 +1329,19 @@ def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]
         raw = random.choice(got).read_bytes()
     except OSError:
         return None
-    return _wider(raw, float((settings.get("face_bank") or {}).get("body_wide", 1.0))) if sex == "female" else raw
+    fb_ = settings.get("face_bank") or {}
+    return _wider(raw, float(fb_.get("body_wide", 1.0)),
+                  float(fb_.get("body_from", 0.45))) if sex == "female" else raw
 
 
-def _wider(data: bytes, by: float) -> bytes:
-    """A body picture stretched sideways and cropped back to its own size, so the shoulders under the face are
-    broader. The women's bodies are painted on a narrow bodice, which left a head too big for what it sat on -
-    and widening the body is the one way to mend that without making the head smaller."""
+def _wider(data: bytes, by: float, start: float = 0.45) -> bytes:
+    """A body picture broadened below the chin, so the shoulders under the face carry the head.
+
+    The women's bodies are painted on a narrow bodice, which left a head too big for what it sat on. Stretching
+    the whole picture sideways does not mend that: it widens the face by the same amount, so the head and the
+    shoulders stay in the same proportion and only the face grows fat. So the stretch starts below the head
+    (start: how far down the picture that is) and grows toward the foot of the frame, where the shoulders are.
+    The head is left exactly as it was."""
     if by <= 1.0:
         return data
     try:
@@ -1343,11 +1349,19 @@ def _wider(data: bytes, by: float) -> bytes:
         from PIL import Image
         im = Image.open(_io.BytesIO(data)).convert("RGB")
         w, h = im.size
-        big = im.resize((max(w + 2, int(w * by)), h), Image.LANCZOS)
-        off = (big.size[0] - w) // 2
-        out = _io.BytesIO()
-        big.crop((off, 0, off + w, h)).save(out, "PNG")
-        return out.getvalue()
+        out = im.copy()
+        y0 = int(h * min(0.9, max(0.0, start)))
+        for y in range(y0, h):
+            t = ((y - y0) / max(1, h - y0)) ** 0.6                    # a wedge: widest at the shoulders
+            f = 1.0 + (by - 1.0) * t
+            if f <= 1.002:
+                continue
+            row = im.crop((0, y, w, y + 1)).resize((max(w + 2, int(w * f)), 1), Image.LANCZOS)
+            off = (row.size[0] - w) // 2
+            out.paste(row.crop((off, 0, off + w, 1)), (0, y))
+        keep = _io.BytesIO()
+        out.save(keep, "PNG")
+        return keep.getvalue()
     except Exception:  # noqa: BLE001 - the plain body is better than none
         return data
 

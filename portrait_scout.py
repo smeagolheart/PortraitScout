@@ -10238,6 +10238,7 @@ def run_gui() -> None:
                     show_result(path)
                 return
             props[key] = os.path.normpath(path)
+            keep_crop(path)                     # keep the framing Use this cut with
             persist_props()
             if not share_btn.winfo_ismapped():
                 share_btn.pack(side="left", padx=(8, 0), before=crow)
@@ -10250,12 +10251,28 @@ def run_gui() -> None:
             if path.lower().endswith(".bmp"):                        # show what the game portrait looks like
                 show_result(path)
 
+        def keep_crop(path: str) -> None:
+            """A cut-out portrait's file name carries the zoom and the nudge it was cut with ("_z12_m0_6").
+            The Expanded card works its crop out afresh from the style otherwise, which threw away the framing
+            chosen here - so what was cut is written onto the card and locked, as Set crop would."""
+            if generic or not isinstance(r, dict):
+                return
+            m_ = re.search(r"_\d+x\d+_z(\d+)(?:_m(-?\d+)_(-?\d+))?\.bmp$", os.path.basename(path), re.I)
+            if not m_:
+                return
+            ent_ = auto_store().setdefault(rowkey(r), {"paths": []})
+            ent_["crop"] = {"z": round(int(m_.group(1)) / 10.0, 2),
+                            "dx": round(int(m_.group(2) or 0) / 100.0, 3),
+                            "dy": round(int(m_.group(3) or 0) / 100.0, 3)}
+            ent_["crop_locked"] = True
+
         def propose(path: str) -> None:
             """An already-cropped game portrait: just make it the proposal again."""
             if generic:
                 show_result(path)
                 return
             props[key] = os.path.normpath(path)
+            keep_crop(path)                     # keep the framing Use this cut with
             persist_props()
             if not share_btn.winfo_ismapped():
                 share_btn.pack(side="left", padx=(8, 0), before=crow)
