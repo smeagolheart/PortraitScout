@@ -2870,6 +2870,78 @@ def spare_pictures(made_in: str, used: Set[str]) -> List[Path]:
     return sorted(best.values(), key=lambda q: (q.parent.name.lower(), q.name.lower()))
 
 
+GUIDE_COLS = {                                                       # header word -> what it fills
+    "cre": ("cre", "creature file", "near infinity", "resref", "file"),
+    "name": ("in-game name", "character", "creature", "name", "who"),
+    "role": ("role", "faction", "station", "job", "occupation"),
+    "look": ("distinguishing", "feature", "appearance", "notes", "description", "looks"),
+    "hair": ("hair",),
+    "skin": ("skin", "scale", "fur", "complexion"),
+    "major": ("clothing", "clothes", "armor", "armour", "outfit", "garb"),
+}
+
+
+def guide_rows(path: str) -> List[List[str]]:
+    """The lines of a guide file: a spreadsheet (.xlsx) or anything separated by commas, tabs or semicolons.
+    Written out here rather than with a library so no install is needed to read one."""
+    if path.lower().endswith((".xlsx", ".xlsm")):
+        import zipfile
+        import xml.etree.ElementTree as ET
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        with zipfile.ZipFile(path) as z:
+            shared: List[str] = []
+            if "xl/sharedStrings.xml" in z.namelist():
+                for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(f"{ns}si"):
+                    shared.append("".join(t.text or "" for t in si.iter(f"{ns}t")))
+            sheets: List[List[List[str]]] = []
+            for n in sorted(x for x in z.namelist() if x.startswith("xl/worksheets/sheet")):
+                rows: List[List[str]] = []
+                for row in ET.fromstring(z.read(n)).iter(f"{ns}row"):
+                    cells: List[str] = []
+                    for c in row.findall(f"{ns}c"):
+                        v, kind = c.find(f"{ns}v"), c.get("t")
+                        if kind == "inlineStr":
+                            txt = "".join(x.text or "" for x in c.iter(f"{ns}t"))
+                        elif v is None or v.text is None:
+                            txt = ""
+                        elif kind == "s":
+                            txt = shared[int(v.text)] if v.text.isdigit() and int(v.text) < len(shared) else ""
+                        else:
+                            txt = v.text
+                        at = 0                                       # the cell says which column it is in:
+                        for ch in re.sub(r"[^A-Za-z]", "", c.get("r") or ""):   # empty ones are simply missing
+                            at = at * 26 + (ord(ch.upper()) - 64)
+                        while at and len(cells) < at - 1:
+                            cells.append("")
+                        cells.append(txt.strip())
+                    rows.append(cells)
+                sheets.append(rows)
+        return max(sheets, key=len) if sheets else []
+    text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    sep = max((",", "\t", ";"), key=lambda c: text.count(c))
+    import csv as _csv
+    return [[(x or "").strip() for x in row] for row in _csv.reader(io.StringIO(text), delimiter=sep)]
+
+
+def guide_table(rows: List[List[str]]) -> Tuple[Dict[str, int], List[List[str]]]:
+    """Which column is which, and the lines under them. The header is the row that names the most of them,
+    so the title and blurb spreadsheets open with are stepped over."""
+    best, at = {}, -1
+    for i, row in enumerate(rows[:30]):
+        got: Dict[str, int] = {}
+        for j, cell in enumerate(row):
+            low = str(cell or "").casefold()
+            for what, words in GUIDE_COLS.items():
+                if what not in got and any(w in low for w in words):
+                    got[what] = j
+                    break
+        if len(got) > len(best):
+            best, at = got, i
+    if at < 0 or not ("name" in best or "cre" in best):
+        return {}, []
+    return best, [r for r in rows[at + 1:] if any(str(x or "").strip() for x in r)]
+
+
 def proposed_pictures(every: Dict[str, Dict[str, str]],
                       from_map: Optional[Dict[str, str]] = None) -> Set[str]:
     """Every picture a proposal rests on, across all the mods analyzed: the game portrait that was cut, the
@@ -7909,6 +7981,89 @@ def run_gui() -> None:
         ttk.Button(row, text="Close", command=w.destroy).pack(side="right")
     hist_btn.config(command=saved_sets)
 
+    def import_notes() -> None:
+        """Read a guide - a spreadsheet or CSV naming creatures with their role, colors and a line on how they
+        look - and keep what it says against each creature it names. The creature file still wins: a color is
+        taken from the guide only where the file carries none, and nothing you picked by hand is touched."""
+        res_ = state["res"]
+        if not res_:
+            messagebox.showinfo("Portrait Scout", "Analyze a mod first, so there are creatures to match.",
+                                parent=root)
+            return
+        path = filedialog.askopenfilename(
+            parent=root, title="Import creature notes",
+            filetypes=[("Guide files", "*.xlsx *.xlsm *.csv *.tsv *.txt"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            cols, lines = guide_table(guide_rows(path))
+        except Exception as e_:  # noqa: BLE001 - any unreadable file says so rather than falling over
+            messagebox.showwarning("Portrait Scout", f"{Path(path).name} could not be read: {e_}", parent=root)
+            return
+        if not cols:
+            messagebox.showwarning("Portrait Scout", "No heading row was found naming the creatures. One column "
+                                   "has to be the creature's name or its creature file.", parent=root)
+            return
+        rows_ = all_rows()
+        by_cre: Dict[str, dict] = {}
+        by_name: Dict[str, dict] = {}
+        for o in rows_:
+            for c_ in (o.get("cre_list") or []):
+                by_cre.setdefault(str(c_).upper(), o)
+            by_name.setdefault(str(o.get("name") or "").casefold(), o)
+            by_name.setdefault(re.sub(r"[^a-z]", "", str(o.get("name") or "").casefold()), o)
+        notes = st.setdefault("portrait_notes", {}).setdefault(str(res_["mod"]), {})   # type: ignore[index]
+        cell = lambda row, what: str(row[cols[what]] if what in cols and cols[what] < len(row) else "").strip()  # noqa: E731
+        first = lambda v: re.split(r"\s*[/(,]", v, 1)[0].strip().casefold()          # noqa: E731  "Navy / Brown"
+        hit = roles = looks = colors = 0
+        missed: List[str] = []
+        for line in lines:
+            nm_ = cell(line, "name")
+            who = None
+            for pat in str(cell(line, "cre")).replace(",", "/").split("/"):
+                who = who or by_cre.get(pat.strip().upper())
+            who = who or by_name.get(nm_.casefold()) or by_name.get(re.sub(r"[^a-z]", "", nm_.casefold()))
+            if who is None:
+                if nm_:
+                    missed.append(nm_)
+                continue
+            hit += 1
+            key_ = rowkey(who)
+            note = notes.setdefault(key_, {})
+            note.setdefault("whose", ",".join(str(c).upper() for c in (who.get("cre_list") or [])))
+            role_ = cell(line, "role")
+            if role_ and not note.get("class"):
+                note["class"] = role_
+                roles += 1
+            look_ = cell(line, "look").rstrip(".")
+            if len(look_) > 120:                                     # a guide line can run on into who someone's
+                cut_ = max(look_.rfind(",", 0, 120), look_.rfind(";", 0, 120))   # mother is: keep the first
+                look_ = look_[:cut_] if cut_ > 40 else look_[:120].rsplit(" ", 1)[0]   # clauses, which describe
+            if look_ and not note.get("look"):
+                note["look"] = look_[:1].lower() + look_[1:]
+                looks += 1
+            own = who.get("colors") or {}
+            cols_ = note.setdefault("colors", {})
+            for slot, what in (("hair", "hair"), ("skin", "skin"), ("major", "major")):
+                val = first(cell(line, what))
+                if val and not cols_.get(slot) and not str(own.get(slot) or "").strip():
+                    cols_[slot] = val                                # only where the creature file says nothing
+                    colors += 1
+            if not cols_:
+                note.pop("colors", None)
+        save_settings(st)
+        refresh()
+        say = (f"{hit:,} of {len(lines):,} line(s) matched a creature.\n\n"
+               f"Filled in: {roles:,} role(s), {looks:,} look(s), {colors:,} color(s).\n"
+               "Anything you had already picked was left alone, and a color was only taken where the creature "
+               "file carries none.")
+        if missed:
+            say += f"\n\nNo creature here is called: {', '.join(missed[:12])}"
+            if len(missed) > 12:
+                say += f" and {len(missed) - 12:,} more"
+        messagebox.showinfo("Portrait Scout", say, parent=root)
+        status.set(f"Guide: {hit:,} creature(s) matched, {len(missed):,} not found.")
+
     def setup_window() -> None:
         """The setup steps and their download links, on their own, for when the Propose tab is not where you are."""
         w = tk.Toplevel(root)
@@ -7955,6 +8110,16 @@ def run_gui() -> None:
             w.geometry(f"{ww_}x{hh_}+{max(0, (w.winfo_screenwidth() - ww_) // 2)}+10")
         w.after(50, fit)
         w.after(700, fit)
+        gbox = ttk.LabelFrame(det, text="Creature notes", padding=8)
+        gbox.pack(fill="x", pady=(0, 10))
+        ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
+        ib_.pack(side="left")
+        tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
+                     "look, and keep it against each creature it names. The creature file still wins: a color "
+                     "is taken only where the file has none, and your own picks are left alone.")
+        ttk.Label(gbox, foreground="#555", wraplength=680, justify="left",
+                  text="Columns are found by their headings: name or creature file, role, features, hair, "
+                       "skin, clothing.").pack(side="left", padx=(10, 0))
         ttk.Label(det, foreground="#555", wraplength=840, justify="left",
                   text="The names, sizes and links above are what Portrait Scout was written against, as they stood "
                        "in November 2026. Addresses move: if a button opens nothing, search the file name - they are "
