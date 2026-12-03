@@ -8023,18 +8023,6 @@ def run_gui() -> None:
                 state["engine"] = None                               # read again: the next start uses it
                 status.set(f"Video memory: {vv_.get()} - from the engine's next start (press Stop, then Start).")
             vcb_.bind("<<ComboboxSelected>>", set_vram)
-            ex_ = tk.BooleanVar(value=st.get("gallery_mode", "plain") == "auto")
-
-            def set_expanded() -> None:
-                try:
-                    show_expanded(bool(ex_.get()))                   # the view picker at the top follows
-                except Exception:  # noqa: BLE001
-                    pass
-            exc_ = tk.Checkbutton(dbox, text="Expanded gallery", variable=ex_, command=set_expanded, bg=BG,
-                                  activebackground=BG)
-            exc_.grid(row=r_, column=4, columnspan=4, sticky="w", padx=(8, 0))
-            tooltip(exc_, "Open the gallery Expanded: each creature's card opened out with new pictures to pick "
-                          "from. The same as the Expanded tick box at the top.")
         else:
             dbox.grid_remove()
         tk.Label(box, bg=BG, fg="#5a4a00", justify="left", wraplength=980,
@@ -8194,7 +8182,8 @@ def run_gui() -> None:
                     colors += 1
             if not cols_:
                 note.pop("colors", None)
-        st.setdefault("guide_undo", {})[str(res_["mod"])] = wrote    # type: ignore[index]
+        st.setdefault("guide_undo", {}).setdefault(str(res_["mod"]), []).extend(wrote)   # type: ignore[union-attr]
+        #                        kept across imports, not replaced: three guides read in a row are one undo
         save_settings(st)
         refresh()
         say = (f"{hit:,} of {len(lines):,} line(s) matched a creature.\n\n"
@@ -8278,6 +8267,20 @@ def run_gui() -> None:
             status.set("Image engine: found in the engine folder." if ready else
                        "Image engine: still nothing in the engine folder - Forge's webui.bat is what is looked for.")
 
+        gbox = ttk.LabelFrame(inner, text="Creature notes", padding=8)   # at the top: the engine steps below
+        gbox.pack(fill="x", pady=(0, 10))                                # are done once, this is used often
+        ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
+        ib_.pack(side="left")
+        tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
+                     "look, and keep it against each creature it names. The creature file still wins: a color "
+                     "is taken only where the file has none, and your own picks are left alone.")
+        ub_ = ttk.Button(gbox, text="Undo import", command=undo_notes)
+        ub_.pack(side="left", padx=(6, 0))
+        tooltip(ub_, "Take back everything the imports filled in for this mod. Anything you have changed by "
+                     "hand since is left as it is.")
+        ttk.Label(gbox, foreground="#555", wraplength=640, justify="left",
+                  text="A guide of creatures: name or creature file, role, features, hair, skin, clothing. "
+                       "Columns are found by their headings.").pack(side="left", padx=(10, 0))
         try:
             setup_panel(inner, rechecked).pack(fill="x")
         except Exception as e:  # noqa: BLE001
@@ -8298,20 +8301,6 @@ def run_gui() -> None:
             w.geometry(f"{ww_}x{hh_}+{max(0, (w.winfo_screenwidth() - ww_) // 2)}+10")
         w.after(50, fit)
         w.after(700, fit)
-        gbox = ttk.LabelFrame(det, text="Creature notes", padding=8)
-        gbox.pack(fill="x", pady=(0, 10))
-        ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
-        ib_.pack(side="left")
-        ub_ = ttk.Button(gbox, text="Undo import", command=undo_notes)
-        ub_.pack(side="left", padx=(6, 0))
-        tooltip(ub_, "Take back exactly what the last import filled in for this mod. Anything you have changed "
-                     "by hand since is left as it is.")
-        tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
-                     "look, and keep it against each creature it names. The creature file still wins: a color "
-                     "is taken only where the file has none, and your own picks are left alone.")
-        ttk.Label(gbox, foreground="#555", wraplength=680, justify="left",
-                  text="Columns are found by their headings: name or creature file, role, features, hair, "
-                       "skin, clothing.").pack(side="left", padx=(10, 0))
         ttk.Label(det, foreground="#555", wraplength=840, justify="left",
                   text="The names, sizes and links above are what Portrait Scout was written against, as they stood "
                        "in November 2026. Addresses move: if a button opens nothing, search the file name - they are "
