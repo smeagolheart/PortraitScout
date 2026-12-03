@@ -8129,6 +8129,20 @@ def run_gui() -> None:
         notes = st.setdefault("portrait_notes", {}).setdefault(str(res_["mod"]), {})   # type: ignore[index]
         cell = lambda row, what: str(row[cols[what]] if what in cols and cols[what] < len(row) else "").strip()  # noqa: E731
         first = lambda v: re.split(r"\s*[/(,]", v, 1)[0].strip().casefold()          # noqa: E731  "Navy / Brown"
+        known: Set[str] = set()                                      # every color word the generator knows, so a
+        try:                                                         # clothing column holding a garment rather
+            pg_ = generator_module()                                 # than a color ("chain mail", not "navy")
+            gs_ = pg_.load_settings() if pg_ else {}                 # type: ignore[attr-defined]
+            for list_ in ("hair_color", "skin", "cloth_color"):
+                known |= {w.casefold() for w in ((gs_.get("vary_terms") or {}).get(list_) or {})}
+        except Exception:  # noqa: BLE001 - no generator: fall back to the plain color names below
+            gs_ = {}
+        known |= {"black", "white", "gray", "grey", "brown", "red", "blue", "green", "yellow", "orange", "purple",
+                  "pink", "tan", "navy", "blond", "blonde", "auburn", "silver", "gold", "golden", "copper",
+                  "bronze", "cream", "beige", "ochre", "russet", "umber", "teal", "violet", "crimson", "scarlet",
+                  "maroon", "ivory", "ash", "charcoal", "slate", "fair", "pale", "dark", "light", "ruddy", "olive",
+                  "sallow", "bald"}
+        a_color = lambda v: any(w in known for w in re.split(r"[\s-]+", v) if w)     # noqa: E731
         hit = roles = looks = colors = 0
         missed: List[str] = []
         wrote: List[List[str]] = []                                  # exactly what this import put in, so it
@@ -8163,8 +8177,17 @@ def run_gui() -> None:
                 looks += 1
             own = who.get("colors") or {}
             cols_ = note.setdefault("colors", {})
+            worn_ = first(cell(line, "major"))                       # a garment in the clothing column is not a
+            if worn_ and not a_color(worn_):                         # color: it is what they wear, and belongs
+                more_ = guide_look(worn_, str(who.get("anim") or ""), str(who.get("sex") or ""))   # in the words
+                if more_ and more_ not in str(note.get("look") or ""):
+                    note["look"] = ", ".join(x for x in (str(note.get("look") or ""), more_) if x)
+                    if [key_, "look", "", note["look"]] not in wrote:
+                        wrote.append([key_, "look", "", note["look"]])
             for slot, what in (("hair", "hair"), ("skin", "skin"), ("major", "major")):
                 val = first(cell(line, what))
+                if slot == "major" and val and not a_color(val):
+                    continue                                         # already taken as what they wear
                 if val and not cols_.get(slot) and not str(own.get(slot) or "").strip():
                     cols_[slot] = val                                # only where the creature file says nothing
                     wrote.append([key_, "colors", slot, val])
