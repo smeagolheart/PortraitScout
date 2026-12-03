@@ -8188,12 +8188,25 @@ def run_gui() -> None:
             status.set(f"{par['name']}: back in one row.")
         else:
             lst.append(k)
-            took_ = 0
+            took_ = left_ = 0
+            #                          One conversation can be a mixed bunch - DGENMOND is a fire giant, two orcs
+            #                          and an umber hulk - so the picture proposed for them all only suits the ones
+            #                          that look like the creature it was made for. The rest start with none rather
+            #                          than an orc wearing a giant's face
+            was_ = made_from(Path(str(props.get(k) or "")).name).upper() if k in props else ""
+            src_ = next((q for q in (par.get("parts") or [])
+                         if str(q.get("one_cre") or "").upper() == was_), None) if was_ else None
+            fits_ = (lambda q: True) if not src_ else (                                       # noqa: E731
+                lambda q: (q.get("race"), q.get("sex"), q.get("anim"))
+                == (src_.get("race"), src_.get("sex"), src_.get("anim")))
             for p_ in (par.get("parts") or []):                      # each of them was wearing what the bunch
                 pk_ = rowkey(p_)                                     # had; keep it, so decloning takes nothing
                 if pk_ and pk_ != k and k in props and pk_ not in props:   # away. Change one and the rest stay
-                    props[pk_] = props[k]
-                    took_ += 1
+                    if not fits_(p_):
+                        left_ += 1
+                    else:
+                        props[pk_] = props[k]
+                        took_ += 1
                 ent_ = (auto_store().get(k) or {})
                 if ent_.get("crop") and pk_ and not (auto_store().get(pk_) or {}).get("crop"):
                     auto_store().setdefault(pk_, {"paths": []}).update(
@@ -8201,7 +8214,8 @@ def run_gui() -> None:
             if took_:
                 persist_props()
             status.set(f"{par['name']}: listed as {n} separate creatures."
-                       + (" Each keeps the picture that was proposed for them all." if took_ else ""))
+                       + (" Each keeps the picture that was proposed for them all." if took_ else "")
+                       + (f" {left_} of them look too different to wear it and start without one." if left_ else ""))
         d[str(res["mod"])] = lst                                     # type: ignore[index]
         save_settings(st)
         state["page"] = 0
