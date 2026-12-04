@@ -611,7 +611,8 @@ def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: boo
     rnd.shuffle(pool)
     if wt is not None:                                         # look first at the half most like the
         zt = _unit(pv["v"]) @ wt + bt                          # faces that were chosen by hand
-        keep = {str(n) for i, n in enumerate(pv["n"]) if zt[i] >= np.median(zt)}
+        mid = float(np.median(zt))                             # once, not once per face
+        keep = set(np.asarray(pv["n"])[zt >= mid].tolist())
         liked = [t for t in pool if t["src"] in keep]
         pool = liked + [t for t in pool if t["src"] not in keep]
         print(f"  {len(liked)} of them are in the half most like your own picks; those come first")
