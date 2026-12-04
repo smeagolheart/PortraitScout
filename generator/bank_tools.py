@@ -184,12 +184,61 @@ def too_modern(tag: dict) -> str:
     r, g, b = [c / 255 for c in (tag.get("hair") or (0, 0, 0))]
     hue, _, sat = colorsys.rgb_to_hls(r, g, b)
     hue *= 360
-    if sat > 0.25 and 60 < hue < 320:
-        return "dyed hair"
+    if sat > 0.25 and not (hue <= 55 or hue >= 352):       # natural hair sits at 10-50 degrees;
+        return "dyed hair"                                  # pink runs to 330, lilac to 280
     if float(tag.get("glass") or 0) > 0.0005:
         return "spectacles"
     if float(tag.get("hat") or 0) > 0.0015:
         return "hat"
+    return ""
+
+
+#: The 97th percentile of the faces already in the bank, measured the same way. A face past any of
+#: these is painted more heavily than all but 3% of the ones chosen by hand.
+MODERN_CUT = {"lip": 0.30, "lipred": 40.0, "eye": 33.0}
+
+
+def modern_face(src: str) -> str:
+    """Why a face looks like a photograph from this century, or "" if it does not. Lipstick shows as
+    lips far more saturated and far redder than the skin; shadow and liner as a ring around the eye
+    darker than the cheek below it. Neither is in the parsing map, so both are measured here - and
+    only on the faces harvest is actually considering, which is a few thousand rather than 200,000."""
+    try:
+        seg = np.asarray(Image.open(SEG / f"{src}.png").resize((WORK, WORK), Image.NEAREST))
+        im = Image.open(IMG / f"{src}.jpg")
+        im.draft("RGB", (WORK, WORK))
+        rgb = np.asarray(im.convert("RGB").resize((WORK, WORK)), dtype=np.float32)
+    except Exception:                                          # noqa: BLE001
+        return ""
+    skin = seg == 1
+    if skin.sum() < 200:
+        return ""
+    sk = rgb[skin]
+    sat = lambda a: ((a.max(1) - a.min(1)) / (a.max(1) + 1e-6)).mean()    # noqa: E731
+    red = lambda a: (a[:, 0] - a[:, 1:].mean(1)).mean()                   # noqa: E731
+    lips = (seg == 12) | (seg == 13)
+    if lips.sum() > 40:
+        lp = rgb[lips]
+        if float(sat(lp) - sat(sk)) > MODERN_CUT["lip"]:
+            return "lipstick"
+        if float(red(lp) - red(sk)) > MODERN_CUT["lipred"]:
+            return "lipstick"
+    eye = (seg == 4) | (seg == 5)
+    if eye.sum() > 20:
+        ys, xs = np.where(eye)
+        pad = int((xs.max() - xs.min()) * 0.22) + 2
+        ring = np.zeros_like(eye)
+        ring[max(0, ys.min() - pad):min(WORK, ys.max() + pad),
+             max(0, xs.min() - pad):min(WORK, xs.max() + pad)] = True
+        ring &= skin
+        nose = np.where(seg == 10)[0]
+        ny = int(np.median(nose)) if nose.size else int(ys.max()) + 20
+        cheek = np.zeros_like(eye)
+        cheek[ny:min(WORK, ny + 28), :] = True
+        cheek &= skin
+        if ring.sum() > 60 and cheek.sum() > 60:
+            if float(rgb[cheek].mean() - rgb[ring].mean()) > MODERN_CUT["eye"]:
+                return "eye makeup"
     return ""
 
 
@@ -386,7 +435,32 @@ def train() -> None:
 
     w, b = _logreg(x, sex)                                     # refit on everything, for real use
     wk, bk = _logreg(x, kid, pos_weight=30.0)
-    np.savez(SORTER, w=w, b=np.array([b]), wk=wk, bk=np.array([bk]))
+    wt = bt = None
+    if POOL_VECS.exists():                                     # what the hand-picking itself liked
+        pv = np.load(POOL_VECS)
+        pp = _unit(pv["v"])
+        names = [str(n) for n in pv["n"]]
+        inb = {k.split("/")[-1] for k in keys}
+        inb = {source_of(n) for n in inb}
+        zz = pp @ w + b
+        grown = np.abs(zz) >= SEX_SURE
+        pos = np.array([i for i, n in enumerate(names) if grown[i] and n in inb])
+        neg = np.array([i for i, n in enumerate(names) if grown[i] and n not in inb])
+        if len(pos) > 200 and len(neg) > 200:
+            neg = rng.choice(neg, size=min(len(neg), 4 * len(pos)), replace=False)
+            xa = np.concatenate([pp[pos], pp[neg]])
+            ya = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))]).astype(np.float32)
+            i2 = rng.permutation(len(ya))
+            t2, r2 = i2[::5], np.setdiff1d(i2, i2[::5])
+            wt, bt = _logreg(xa[r2], ya[r2], pos_weight=4.0)
+            acc = ((xa[t2] @ wt + bt > 0) == (ya[t2] > 0)).mean()
+            print(f"your taste (faces you kept vs ones you passed): {acc * 100:.0f}% - a weak signal, "
+                  f"used only to order what harvest looks at first")
+            wt, bt = _logreg(xa, ya, pos_weight=4.0)
+    out = dict(w=w, b=np.array([b]), wk=wk, bk=np.array([bk]))
+    if wt is not None:
+        out.update(wt=wt, bt=np.array([bt]))
+    np.savez(SORTER, **out)
     print(f"sorter saved ({SORTER.name})")
 
 
@@ -394,7 +468,8 @@ def _sorter():
     if not SORTER.exists():
         return None
     d = np.load(SORTER)
-    return d["w"], float(d["b"][0]), d["wk"], float(d["bk"][0])
+    return (d["w"], float(d["b"][0]), d["wk"], float(d["bk"][0]),
+            d["wt"] if "wt" in d else None, float(d["bt"][0]) if "bt" in d else 0.0)
 
 
 # ---------------------------------------------------------------- what the bank is short of
@@ -494,8 +569,17 @@ def _sheet(grp: str, picked: list[dict], many: int = 24) -> Path | None:
 
 
 def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: bool = False,
-            parts: str = "pt1") -> None:
-    """Copy the kinds of face the bank is short of out of the pool and into it. Needs zip\\."""
+            parts: str = "pt1", strict: bool = False, only: str = "") -> None:
+    """Copy the kinds of face the bank is short of out of the pool and into it. Needs zip\\.
+
+    pt1 is where the bank was hand-picked from and is the cleaner part, but it holds almost no
+    children - 88 in 89,785. Those have to come from pt4:
+
+        harvest --parts pt1                      the grown faces
+        harvest --parts pt4 --only child         the children
+    """
+    if strict:                                                 # the 90th percentile, not the 97th
+        MODERN_CUT.update(lip=0.23, lipred=32.0, eye=26.0)
     if not POOL_TAGS.exists():
         print("No pool tags - run: tag-pool")
         return
@@ -504,7 +588,7 @@ def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: boo
         print("No sorter or no pool vectors - run: vectors, vectors-pool, train.\n"
               "Without them a face cannot be told man from woman, and harvest will not guess.")
         return
-    w, b, wk, bk = sorter
+    w, b, wk, bk, wt, bt = sorter
     pv = np.load(POOL_VECS)
     zs = _unit(pv["v"]) @ w + b                                # + is a man
     zk = _unit(pv["v"]) @ wk + bk                              # + is a child
@@ -512,6 +596,11 @@ def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: boo
 
     tags = json.loads(BANK_TAGS.read_text()) if BANK_TAGS.exists() else {}
     need = report(tags)
+    if only:
+        need = {g: v for g, v in need.items() if g.startswith(only)}
+        if not need:
+            print(f"\nnothing short under {only}")
+            return
     taken = {v["src"] for v in tags.values() if v.get("src")}
     want_parts = tuple(p.strip() for p in parts.split(",") if p.strip())
     pool = [t for t in json.loads(POOL_TAGS.read_text())
@@ -520,6 +609,12 @@ def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: boo
 
     rnd = random.Random(seed)                                  # fixed, so --dry shows the real pick
     rnd.shuffle(pool)
+    if wt is not None:                                         # look first at the half most like the
+        zt = _unit(pv["v"]) @ wt + bt                          # faces that were chosen by hand
+        keep = {str(n) for i, n in enumerate(pv["n"]) if zt[i] >= np.median(zt)}
+        liked = [t for t in pool if t["src"] in keep]
+        pool = liked + [t for t in pool if t["src"] not in keep]
+        print(f"  {len(liked)} of them are in the half most like your own picks; those come first")
     picks: dict[str, list[dict]] = {g: [] for g in WANT}
     left = {g: dict(k) for g, k in need.items()}
     turned: dict[str, int] = {}
@@ -544,6 +639,13 @@ def harvest(dry: bool = False, cap: int = 6000, seed: int = 20261203, sheet: boo
             continue
         grp = f"{'child' if child else 'human'}/{'male' if zs[i] > 0 else 'female'}"
         quota = left.get(grp) or {}
+        if not any(k != "_any" and quota.get(k, 0) > 0 and _is(t, k) for k in quota) \
+                and quota.get("_any", 0) <= 0:
+            continue                                           # nothing it could fill: do not measure
+        bad = modern_face(t["src"])                            # the slow look, only on real candidates
+        if bad:
+            no(bad)
+            continue
         for kind in list(quota):
             if kind != "_any" and quota[kind] > 0 and _is(t, kind):
                 picks[grp].append(t)
@@ -600,6 +702,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cap", type=int, default=6000, help="harvest: most faces to add at once")
     ap.add_argument("--parts", default="pt1",
                     help="harvest: which dataset parts to take from (pt1, pt4, or pt1,pt4)")
+    ap.add_argument("--strict", action="store_true",
+                    help="harvest: turn away any face more painted than 90%% of the bank, not 97%%")
+    ap.add_argument("--only", default="",
+                    help="harvest: fill only these groups, e.g. child or human/male")
     ap.add_argument("--minutes", type=float, default=0, help="tag-pool/vectors-pool: stop after this long")
     a = ap.parse_args(argv)
     needs_zip = {"tag-bank", "tag-pool", "vectors", "vectors-pool", "harvest"}
@@ -613,7 +719,8 @@ def main(argv: list[str] | None = None) -> int:
      "vectors-pool": lambda: vectors_pool(budget=a.minutes * 60 if a.minutes else 1e9),
      "train": train,
      "report": lambda: report(),
-     "harvest": lambda: harvest(dry=a.dry, cap=a.cap, sheet=a.sheet, parts=a.parts)}[a.what]()
+     "harvest": lambda: harvest(dry=a.dry, cap=a.cap, sheet=a.sheet, parts=a.parts,
+                                strict=a.strict, only=a.only)}[a.what]()
     return 0
 
 
