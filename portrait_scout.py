@@ -3312,6 +3312,7 @@ def style_slot(name: str) -> str:
 MAX_CANDIDATES = 100                                                 # how many pictures one Generate may paint
 #                                                                      (generator/settings.json max_candidates wins)
 CUT_MARK = re.compile(r"_\d+x\d+_z\d+(_m-?\d+_-?\d+)?\.bmp$", re.I)   # what "Use this" adds to a crop
+CUT_CROP = re.compile(r"_\d+x\d+_z(\d+)(?:_m(-?\d+)_(-?\d+))?\.bmp$", re.I)   # ...and the zoom and nudge in it
 
 
 def lost_proposals(props: Dict[str, str]) -> Dict[str, str]:
@@ -5560,12 +5561,8 @@ def run_gui() -> None:
         store_ = auto_store()
         live = {k for k, v in store_.items() if v.get("chosen") == "keep" or any(os.path.isfile(p) for p in v.get("paths", []))}
         chosen = sum(1 for k in live if store_[k].get("chosen"))
-        pend = sum(1 for k in live if store_[k].get("sel"))
-        if auto_ui.get("apply") is not None:
-            auto_ui["apply"].config(text=f"Apply picks ({pend})" if pend else "Apply picks",   # type: ignore[union-attr]
-                                    state="normal" if pend else "disabled")
         left = len(auto_rows()) if state["res"] else 0
-        auto_count_var.set(f"{len(live)} made, {chosen} proposed, {pend} picked to apply"   # type: ignore[union-attr]
+        auto_count_var.set(f"{len(live)} made, {chosen} proposed"   # type: ignore[union-attr]
                            + (f"  ·  {left} listed with none yet" if left else ""))
 
     def auto_wheel(e: object) -> str:
@@ -5842,6 +5839,21 @@ def run_gui() -> None:
             cache_[ck] = img
         return cache_[ck], "Its portrait now"
 
+    def auto_hold_crop(r: dict, ent: dict) -> None:
+        """Take the framing back off the proposal's own file name ("_z12_m0_6") when the card has none of its
+        own. Without it a creature whose portrait was cut in Propose, or in a session before this one, showed
+        the style's crop instead of its real one - and a search, which builds a card for everyone it finds,
+        was the quickest way to see that happen."""
+        if ent.get("crop"):
+            return
+        m_ = CUT_CROP.search(os.path.basename(str(props.get(rowkey(r)) or "")))
+        if not m_:
+            return
+        ent["crop"] = {"z": round(int(m_.group(1)) / 10.0, 2),
+                       "dx": round(int(m_.group(2) or 0) / 100.0, 3),
+                       "dy": round(int(m_.group(3) or 0) / 100.0, 3)}
+        ent["crop_locked"] = True
+
     def auto_sync(r: dict, ent: dict) -> None:
         """Catch up with a proposal made or removed somewhere else (Propose, the gallery): a cut of one of these
         candidates marks that candidate; any other picture is shown on the card as proposed elsewhere."""
@@ -5861,13 +5873,14 @@ def run_gui() -> None:
         if ent.get("was") and os.path.normcase(prop) == os.path.normcase(str(ent["was"])):
             return                                                   # still what it had before the batch
         ent.pop("sel", None)                                         # chosen in Propose since: that is the pick
-        #                                                              now, so Apply picks leaves it alone
+        #                                                              now
         stem_ = Path(prop).stem.lower()
         for p_ in ent.get("paths", []):                              # "X_c1_..._1_169x266_z12_m0_1.bmp" is X_c1_..._1
             if stem_.startswith(Path(p_).stem.lower()):
                 ent["chosen"], ent["bmp"] = p_, prop
                 return
         ent["chosen"], ent["bmp"] = "elsewhere", prop
+        auto_hold_crop(r, ent)                                       # with the framing it was cut with
 
     def auto_picked(r: dict, ent: dict) -> str:
         """Which picture is the creature's now: a candidate's path, "keep", or "" (changed somewhere else)."""
@@ -5918,52 +5931,20 @@ def run_gui() -> None:
         auto_counts()
 
     def auto_mark(r: dict, what: str) -> None:
-        """Pick a picture (or Keep) for this creature. Nothing is proposed until Apply picks; clicking the pick
-        again takes it back."""
+        """Propose this picture (or Keep) there and then, as clicking one in the gallery does. Clicking the one
+        already proposed takes it back. There is no separate Apply step: a pick waiting to be applied was a
+        second thing to remember, and the framing went astray in the gap between the two."""
         ent = auto_store().setdefault(rowkey(r), {"paths": []})
+        ent.pop("sel", None)                                         # nothing is left pending any more
         applied = auto_picked(r, ent)
         same = lambda a, b: os.path.normcase(str(a)) == os.path.normcase(str(b))   # noqa: E731
-        if same(ent.get("sel") or "", what) or (not ent.get("sel") and applied and same(applied, what)):
-            ent.pop("sel", None)                                     # clicked again: undecided
-        else:
-            ent["sel"] = what
-        if applied and same(ent.get("sel") or "", applied):
-            ent.pop("sel", None)                                     # already what is proposed
-        save_settings(st)
-        auto_place(r)
-        auto_counts()
-
-    def auto_pending() -> List[Tuple[dict, str]]:
-        store_ = auto_store()
-        byk = {rowkey(o): o for o in all_rows()}
-        for k, v in store_.items():                                  # cards on other pages too: a proposal made
-            if v.get("sel") and k in byk:                            # in Propose since beats the pick made here
-                auto_sync(byk[k], v)
-        return [(byk[k], str(v["sel"])) for k, v in store_.items() if v.get("sel") and k in byk]
-
-    def auto_apply() -> None:
-        """Propose every pick: the picture cut to the game size, or Keep."""
-        todo = auto_pending()
-        if not todo:
-            auto_status("Nothing picked to apply. Click a picture on each card first.")
+        if applied and same(applied, what):
+            if what == "keep":
+                auto_status(f"{r['name']} already keeps what it has.")
+                return
+            auto_keep(r)                                             # clicked again: take the proposal back
             return
-        auto_ui["bulk"] = True                                       # one redraw at the end, not one per card
-        try:
-            for r, what in todo:
-                if what == "keep":
-                    auto_keep(r)
-                elif os.path.isfile(what):
-                    auto_choose(r, what)
-                (auto_store().get(rowkey(r)) or {}).pop("sel", None)
-        finally:
-            auto_ui["bulk"] = False
-        save_settings(st)
-        cards_ = auto_ui.get("cards") or {}                          # only the cards that changed
-        for r, _what in todo:
-            if rowkey(r) in cards_:                                  # type: ignore[operator]
-                auto_place(r)
-        auto_counts()
-        auto_status(f"Applied {len(todo)} pick(s).")
+        auto_keep(r) if what == "keep" else auto_choose(r, what)
 
     def auto_delete(r: dict, path: str) -> None:
         """Delete one candidate. A proposal already cut from it stays (that is its own .bmp)."""
@@ -6481,7 +6462,7 @@ def run_gui() -> None:
         if picked == "elsewhere":
             ep_ = str(ent.get("bmp") or "")
             tile(auto_thumb(ep_) if os.path.isfile(ep_) else None, "elsewhere", "", "Proposed in the Propose tab "
-                 "(or the gallery). Pick one of the others and Apply to replace it.", lambda: open_path(ep_),
+                 "(or the gallery). Click one of the others to replace it.", lambda: open_path(ep_),
                  Path(ep_).name)
         now_img, now_txt = auto_now(r, ent)
         if now_img is not None:                                      # nothing left to show (its earlier proposal
@@ -6490,8 +6471,8 @@ def run_gui() -> None:
                  + (now_txt.lower() or "its portrait") + ". Click again to take the pick back.")
         for i, p in enumerate([p for p in ent.get("paths", []) if os.path.isfile(p)]):
             letter = "ABCDEFGH"[i] if i < 8 else str(i + 1)
-            tile(auto_thumb(p), p, letter, "Click: pick this one (Apply picks proposes it). Click again to take "
-                 "it back. Right-click for more: full size, one more, replace, delete.", lambda q=p: open_path(q), Path(p).name)
+            tile(auto_thumb(p), p, letter, "Click to propose this one. Click it again to take it back. "
+                 "Right-click for more: full size, one more, replace, delete.", lambda q=p: open_path(q), Path(p).name)
         return card
 
     def auto_fill() -> None:
@@ -6506,6 +6487,8 @@ def run_gui() -> None:
             auto_ui["empty"].grid(row=0, column=0, sticky="w", pady=8)   # type: ignore[union-attr]   are not built yet
             return
         store_ = auto_store()
+        for v_ in store_.values():                                   # picks saved before clicking proposed at
+            v_.pop("sel", None)                                      # once: nothing waits to be applied now
         byk = {rowkey(o): o for o in all_rows()}
         order = {rowkey(o): i for i, o in enumerate(sorted_rows(False))}
         listed_ = {rowkey(o) for o in sorted_rows()}                 # the search box and the filters, as the
@@ -6514,6 +6497,7 @@ def run_gui() -> None:
             for k_ in listed_:                                       # with nothing made yet: a card to Reroll
                 if k_ and k_ in byk and k_ not in store_:            # from, with what it has now as Keep
                     store_[k_] = {"paths": []}
+                    auto_hold_crop(byk[k_], store_[k_])              # and the crop its portrait was cut with
             searched_ = listed_
         else:
             searched_ = set()
@@ -6863,8 +6847,9 @@ def run_gui() -> None:
         if ent.get("default_done"):
             return
         ent["default_done"] = True
-        if not ent.get("chosen") and "sel" not in ent and auto_default_keep(r):
-            ent["sel"] = "keep"                                      # picked for you; Apply picks keeps it
+        if not ent.get("chosen") and auto_default_keep(r):
+            ent.setdefault("was", str(props.get(rowkey(r)) or ""))
+            ent["chosen"] = "keep"                                   # it keeps what it has, decided for you
 
     def auto_got(r: dict, path: str, words_: str, src_: str = "") -> None:
         ent = auto_store().setdefault(rowkey(r), {"paths": []})
@@ -6924,13 +6909,6 @@ def run_gui() -> None:
         tooltip(btn, "What to paint and how, then Generate: pictures for every creature listed (the filters "
                      "above say which) that has no proposal yet - or every one, with Overwrite proposed. "
                      "Stop and start again carries on where it left off.")
-        ap = tk.Button(bar, text="Apply picks", bg="#1a5fb4", fg="white", activebackground="#154a8c",
-                       activeforeground="white", disabledforeground="#b7c9e2", font=("TkDefaultFont", 10, "bold"),
-                       padx=10, relief="raised", state="disabled", command=lambda: auto_apply())
-        ap.pack(side="left", padx=(8, 0))
-        tooltip(ap, "Propose every picture picked (blue), cut to the game size. Picks are kept until then, "
-                    "between sessions too.")
-        auto_ui["apply"] = ap
         # Each, Style, Start from, Skip if has one, Redo proposed and Party NPCs live in the Generate window
         # now: they are what a run is set to, and the bar was nine controls wide.
         du = ttk.Button(bar, text="Discard unchosen", command=auto_discard_unchosen)
