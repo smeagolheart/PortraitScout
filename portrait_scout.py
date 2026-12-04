@@ -9558,7 +9558,9 @@ def run_gui() -> None:
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
         reset_btn = ttk.Button(pickrow, text="\u21bb Reset", width=8, command=lambda: pick_reset())
-        tooltip(reset_btn, "Reset: put the description back to what the animation and the creature file say, "
+        tooltip(reset_btn, "Reset: put the description back to what the animation and the creature file say "
+                           "(with Start from on Face bank, without the face, nose, brow and mark words a "
+                           "photograph brings its own of), "
                            "losing anything typed here and any new face." if not generic else
                 "Reset: back to Human, Male, Fighter, Adult.")
 
@@ -9736,7 +9738,27 @@ def run_gui() -> None:
             row_["colors"] = dict(row_.get("colors") or {})
             for slot_, word_ in color_words().items():               # Colors...: what was picked by hand beats
                 row_["colors"][slot_] = word_                        # the creature file, slot by slot
-            desc_var.set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
+            desc_set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
+
+        def desc_set(text: str) -> None:
+            """Put a description in the box - trimmed, when the picture will start from a bank face. The words
+            that paint a face of their own were always taken out before painting, but silently, at Generate:
+            the box went on showing a nose, a brow and a mole that nothing would ever use. What it shows is
+            what is painted from now, and what is left is yours to edit."""
+            t = str(text or "")
+            try:
+                mode_ = p_sv.get()                                   # the Propose window's own Start from
+            except (NameError, AttributeError, tk.TclError):
+                mode_ = str(st.get("start_from") or "Face bank")
+            try:
+                if (mode_ == "Face bank" and hasattr(pg, "bank_trim")
+                        and (not hasattr(pg, "bank_fits") or pg.bank_fits(t, race_v.get()))   # type: ignore[attr-defined]
+                        and not (hasattr(pg, "bank_monster")
+                                 and pg.bank_monster(gs, t, race_v.get()))):                  # type: ignore[attr-defined]
+                    t = pg.bank_trim(gs, t)                          # type: ignore[attr-defined]
+            except Exception:  # noqa: BLE001 - a description is never worth an error
+                pass
+            desc_var.set(t)
 
         def pick_reset() -> None:
             st.pop("generic_pick", None)
@@ -9757,7 +9779,7 @@ def run_gui() -> None:
                 if race_v.get().lower() != str(r.get("race") or "").lower() or \
                         sex_v.get().lower() != str(r.get("sex") or "").lower():
                     row_ = dict(r, race=race_v.get(), sex=sex_v.get())
-                desc_var.set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
+                desc_set(pg.describe(row_, gs, age_v.get(), look_v.get(), cloth_v.get(), mood_v.get(), scar_v.get(), grime_v.get(), beard_v.get())[1])   # type: ignore[attr-defined]
         COLORS = [("hair", "Hair color", "hair_color", " hair"), ("hair_style", "Hair", "hair", ""),
                   ("skin", "Skin", "skin", " skin"), ("major", "Clothes", "cloth_color", "")]
         #   slot in the creature's colors, what to call it, the list in vary_terms to offer, the noun the
@@ -9951,6 +9973,9 @@ def run_gui() -> None:
         p_sv = tk.StringVar(value=start_v.get())                     # this window's: "This picture" while a
         p_sk = tk.StringVar(value=start_k.get())                     # picture is restyled, the shared ones else
         p_box = start_controls(brow, "right", p_sv, p_sk)
+        p_box.bind("<<ComboboxSelected>>",                           # turning the bank on takes the face words
+                   lambda e: desc_set(desc_var.get()), add="+")      # out of what is in the box already; turning
+        #                                                              it off leaves them out until Reset
         p_guard = {"on": False}
 
         def p_sv_changed(*_a: object) -> None:
