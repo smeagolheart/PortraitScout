@@ -67,7 +67,8 @@ RACE_FALLBACK = {1: "Human", 2: "Elf", 3: "Half-Elf", 4: "Dwarf", 5: "Halfling",
 # GOLEM, while the sprite walking around is plainly a man. A portrait has to match the sprite, so these race
 # words give way to it. Races that really do wear a person's shape - a demon in an elf's body, a doppelganger,
 # an animal - are left alone, because there the race is the truth and the sprite is the disguise.
-RULES_RACES = {"SKELETON", "GHOUL", "ZOMBIE", "UNDEAD", "DEAD"}      # undead flags, worn by the living
+RULES_RACES = {"SKELETON", "GHOUL", "ZOMBIE", "UNDEAD", "DEAD",      # undead flags, worn by the living,
+               "DOPPLEGANGER", "DOPPELGANGER", "SHAPESHIFTER"}       # and shapechangers, worn as a person
 PERSON_SPRITE = re.compile(r"BARBARIAN|FIGHTER|MAGE|THIEF|CLERIC|MONK|BARD|DRUID|RANGER|PALADIN|SORCERER"
                            r"|PEASANT|NOBLE|TOWNSPERSON|HUMAN|ELF|DWARF|HALFLING|GNOME")
 NOT_ALIVE = re.compile(r"STATIC|DOOM|BATTLE|HORROR|GOLEM|STATUE|SKELET|ZOMBIE|GHOUL|GHOST|WRAITH|SHADE|MUMMY"
@@ -82,9 +83,16 @@ def race_for_look(race_word: str, anim_name: str, called: str = "") -> str:
     A creature's race byte is as much a rules flag as a description - what turns undead works on, what a spell
     counts as kin - and the game sets it loosely. Icewind Dale's Elk Tribe warriors are filed as SKELETON and a
     row of duergar commoners as GHOUL, while the sprite walking around is plainly a living man. The portrait has
-    to match what the player sees, so an undead flag gives way to a living person's sprite. Everything else is
-    left alone: a golem, a doom guard or an animated statue borrowing a man's sprite really is a construct, and
-    a creature whose own name says skeleton or ghost is taken at its word."""
+    to match what the player sees, so an undead flag gives way to a living person's sprite.
+
+    A doppelganger is the same thing from the other side. Ingrath Mariner is filed as one and fights as one at
+    the end, but for the whole conversation before that he is a Luskan captain, with a captain's sprite, and
+    that is the face the player is looking at while he talks. A half-formed gray humanoid would give the game
+    away on sight. So a shapechanger wearing a person's sprite is painted as the person it is pretending to be.
+
+    Everything else is left alone: a golem, a doom guard or an animated statue borrowing a man's sprite really
+    is a construct, a doppelganger with a doppelganger's own sprite really is one, and a creature whose own
+    name says skeleton or ghost is taken at its word."""
     if str(race_word or "").upper().replace("-", "").replace(" ", "_") not in RULES_RACES:
         return race_word
     up = str(anim_name or "").upper().replace(" ", "_")
@@ -6330,8 +6338,11 @@ def run_gui() -> None:
                            wraplength=145, justify="left", anchor="w")
         sub_lab.pack(fill="x")
         if r.get("race_was"):                                        # the file's race is a rules flag here, not
-            tooltip(sub_lab, f"The creature file says {r['race_was']}, which the game uses for its rules - what "
-                             "turns undead works on, what counts as kin. The sprite walking around is a "
+            was_ = str(r.get("race_was") or "")
+            tooltip(sub_lab, f"The creature file says {was_}, which the game uses for its rules - what "
+                             "turns undead works on, what counts as kin"
+                             + (", and what it really is under the disguise" if "dopp" in was_.lower() else "")
+                             + ". The sprite walking around is a "
                              f"{str(r.get('race') or '').lower()}'s, and that is what a portrait has to match.")
         meta_ = tk.Frame(info, bg=CARD)                              # the files and the line count share a
         meta_.pack(fill="x", pady=(1, 5))                            # line: the column is only so tall
