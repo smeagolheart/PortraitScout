@@ -814,6 +814,20 @@
   },
   "outfit_cold": "lined with fur against the cold",
   "_outfit_cold": "Words added to whatever a creature wears, and only when it wears something: \"lined with fur against the cold\" for an Icewind Dale run. Empty by default. This is where cold-weather clothing belongs - a style is painted on every creature alike, so clothing put there dresses dragons and kegs too.",
+  "outfit_metal": "{color} buckles and clasps",
+  "_outfit_metal": "The metal fittings on what a creature wears, from the metal color in its own file. {color} is that color. Empty to say nothing about fittings at all. Only on a creature that wears something, and only when the color names a metal - see metal_words.",
+  "metal_words": [
+    "steel",
+    "iron",
+    "bronze",
+    "brass",
+    "silver",
+    "gold",
+    "copper",
+    "pewter",
+    "tin"
+  ],
+  "_metal_words": "Which colors count as a metal for outfit_metal. A creature file's metal slot is a palette index like any other and often holds a plain hue, so without this the description said 'blue metal buckles and clasps', or red, or magenta - 48 of the 207 it had written across this install. A color not in this list means no fittings are mentioned. Empty list: allow anything, as it used to.",
   "feature_terms": {
     "_about": "Drawn from the creature's own file name, so the same creature always gets the same face and two creatures with the same name and class do not. One is taken from each list below and added to the description; 'mark' is used only some of the time (feature_mark_chance). Edit the lists freely - anything you write in the Description box yourself is used as it is and overrides none of this.",
     "face": [

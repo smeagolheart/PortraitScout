@@ -805,10 +805,14 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
         if worn_ and cold_:                                      # creature actually wears, so an elemental, a
             worn_ += ", " + cold_                                # dragon or an empty suit of plate is left out
         parts.append(worn_)
-    if wear and col.get("metal") and col["metal"] not in ("dark iron",):
-        parts.append(col["metal"] + " buckles and clasps")       # "fittings" painted plate armor. Only on
-    #                                                              something that wears clothes: a mephit, a wolf
-    #                                                              or a spirit has nothing to buckle
+    metal_ = str(col.get("metal") or "")                     # "fittings" painted plate armor. Only on
+    fit_ = str(settings.get("outfit_metal") or "")           # something that wears clothes: a mephit, a wolf
+    ok_ = {str(x).lower() for x in (settings.get("metal_words") or [])}   # or a spirit has nothing to buckle.
+    if wear and metal_ and fit_ and (not ok_ or metal_.lower() in ok_):   # The creature file's metal slot is
+        parts.append(fit_.replace("{color}", metal_))        # a palette index like any other and often holds
+    #                                                          a plain hue, so this said "red metal buckles and
+    #                                                          clasps" about one time in four, until metal_words
+    #                                                          made it name a metal or say nothing at all
     look_txt = term(settings, "look_terms", look)
     if gender == "female" and look_txt:                      # the looks were written for men: a woman keeps
         look_txt = _no_facial_hair(look_txt)                 # the lines and the gray, not the beard
