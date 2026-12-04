@@ -1006,22 +1006,25 @@ def bank_strength(settings: dict) -> float:
         return 0.68
 
 
-_BANK_KEEP = re.compile(r"\b(scar|scarred|smile|grin|eyebrow|freckle|mole|wart|tattoo|paint)", re.I)
+_BEARD_SUBJ = re.compile(r"\b(man|woman|male|female|boy|girl|lad|lass|dwarf|dwarves|elf|elven|human|gnome"
+                         r"|halfling|orc|person|figure|warrior|priest|cleric|mage|smith|guard|soldier"
+                         r"|captain|monk|knight|barbarian)\b", re.I)
 
 
 def bank_trim(settings: dict, text: str) -> str:
     """The words for a picture that starts from a bank face, without the ones that paint a face of their own
-    over the photo's - a face shape, a nose, a mouth, brows (the generic lists of feature_terms and vary_terms,
-    and face_bank.drop). Fought over, the photo lost and every face came out the model's one face again. What
-    makes the race (a gnome's nose, a dwarf's face, ears, horns, skin) stays, and so do age, expression, eyes,
-    hair and marks."""
+    over the photo's - a face shape, a nose, a mouth, brows, and the blemishes of the mark lists (freckles, a
+    pockmarked face, a mole on the cheek, an old scar on the chin). Fought over, the photo lost and every face
+    came out the model's one face again; held to, the photo came back blotched with marks nobody asked for.
+    What makes the race (a gnome's nose, a dwarf's face, ears, horns, skin) stays, and so do age, expression,
+    eyes, hair, and whatever is in scar_terms - that slot is the one place to put a line the face should
+    carry."""
     ft, vt = settings.get("feature_terms") or {}, settings.get("vary_terms") or {}
     phrases: List[str] = [str(x) for x in ((settings.get("face_bank") or {}).get("drop") or [])]
-    for src, keys in ((ft, ("face", "nose")), (vt, ("face", "nose", "mouth", "brows"))):
+    for src, keys in ((ft, ("face", "nose", "mark")), (vt, ("face", "nose", "mouth", "brows", "mark"))):
         for k in keys:
             v = src.get(k) or []
             phrases += [str(x) for x in (v if isinstance(v, list) else list(v)) if str(x).strip()]
-    phrases = [p for p in phrases if not _BANK_KEEP.search(p)]
     own_: List[str] = [str(x) for x in (ft.get("mark") or []) if str(x).strip()]   # what one creature always has:
     for picks_ in (settings.get("race_picks") or {}).values():   # its mark ("one eye paler" was on every candidate)
         if isinstance(picks_, dict):                             # and its race's face and cheeks - the photo
@@ -1054,8 +1057,14 @@ def beard_split(text: str) -> Tuple[str, str]:
     m = re.search(r"\bbeard\b", text, re.I)
     if not m:
         return text, ""
-    start = max(text.rfind(", a ", 0, m.start()), text.rfind(", an ", 0, m.start()))
-    start = start + 2 if start >= 0 else (0 if re.match(r"an? ", text) else text.rfind(", ", 0, m.start()) + 2)
+    art = max(text.rfind(", a ", 0, m.start()), text.rfind(", an ", 0, m.start()))
+    if art >= 0:
+        start = art + 2
+    else:                                                        # no article of its own ("braided red beard"):
+        cut = text.rfind(", ", 0, m.start())                     # its clause starts at the comma before it, and
+        start = 0 if cut < 0 or (re.match(r"an? ", text) and not _BEARD_SUBJ.search(text[:cut])) else cut + 2
+        #                        ...only at the very start when nothing before it names a person - otherwise
+        #                        "a dwarf man, braided red beard" ate the dwarf and the portrait lost its race
     end = text.find(",", m.end())
     end = len(text) if end < 0 else end
     while True:                                                  # its tail goes with it
