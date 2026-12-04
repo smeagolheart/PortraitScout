@@ -8777,14 +8777,16 @@ def run_gui() -> None:
         return {k: v for k, v in lost_proposals(props).items() if k in keys_}
 
     def show_lost() -> None:
-        """The button appears only when a proposed picture has gone missing, and says how many."""
-        n = len(listed_lost())
-        if n and not lost_btn.winfo_ismapped():
+        """How many things stand between these proposals and a clean export - a number to get to zero. Green
+        and quiet at nothing, red and countable otherwise."""
+        if not lost_btn.winfo_ismapped():
             lost_btn.pack(side="left", padx=(6, 0))
-        elif not n and lost_btn.winfo_ismapped():
-            lost_btn.pack_forget()
-        if n:
-            lost_btn.config(text=f"{n} missing picture(s)...")
+        miss, clash = problem_count()
+        tot = miss + clash
+        if tot:
+            lost_btn.config(text=f"Problems: {tot}...", bg="#b5452f", activebackground="#8f3524")
+        else:
+            lost_btn.config(text="No problems", bg="#2e9e4f", activebackground="#25803f")
 
     def fix_lost() -> None:
         """Point the proposals that lost their picture at another crop of the same one, where there is one."""
@@ -8813,6 +8815,134 @@ def run_gui() -> None:
         refresh_table_only()
         status.set(f"{len(can)} proposal(s) now point at another crop of the same picture"
                    + (f"; {len(lost) - len(can)} still have nothing to use." if len(can) < len(lost) else "."))
+
+    def prop_clashes() -> Dict[str, List[Tuple[str, str, str]]]:
+        """Creature files two listed creatures both want, each with a different picture. The game keeps one
+        portrait per creature file, so one picture wins and the other goes quietly."""
+        claims: Dict[str, List[Tuple[str, str, str]]] = {}
+        for r in sorted_rows(False):
+            k_ = rowkey(r)
+            if k_ not in props:
+                continue
+            for c_ in (r.get("cre_list") or []):
+                claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[k_], k_))
+        return {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_, _k in v}) > 1}
+
+    def problem_count() -> Tuple[int, int]:
+        return len(listed_lost()), len(prop_clashes())
+
+    def copy_text(txt: str) -> None:
+        root.clipboard_clear()
+        root.clipboard_append(txt)
+        status.set(f"Copied {txt}")
+
+    def settle_clash(cre: str, path: str) -> None:
+        """Give every creature wanting this creature file the same picture, so nothing is written over."""
+        for _n, _p, k_ in (prop_clashes().get(cre) or []):
+            props[k_] = os.path.normpath(path)
+        persist_props()
+        if gallery_now():
+            rebuild_keep_scroll()
+        refresh_table_only()
+        status.set(f"{cre} settled: every creature wanting it now shows {Path(path).name}")
+
+    def show_problems() -> None:
+        """Everything standing between the proposals and a clean export, one card each, with the fix to click.
+        A warning at export time came too late to act on and said nothing you could point at."""
+        win = tk.Toplevel(root)
+        win.title("Problems")
+        win.transient(root)
+        body = tk.Frame(win, bg=PANEL)
+        body.pack(fill="both", expand=True)
+        can = tk.Canvas(body, bg=PANEL, highlightthickness=0, width=980, height=560)
+        bar_ = ttk.Scrollbar(body, orient="vertical", command=can.yview)
+        inner = tk.Frame(can, bg=PANEL)
+        inner.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
+        can.create_window((0, 0), window=inner, anchor="nw")
+        can.configure(yscrollcommand=bar_.set)
+        can.pack(side="left", fill="both", expand=True)
+        bar_.pack(side="right", fill="y")
+
+        def redraw() -> None:
+            for w_ in inner.winfo_children():
+                w_.destroy()
+            lost, clash = listed_lost(), prop_clashes()
+            name_of = {rowkey(o): str(o.get("name") or "") for o in all_rows()}
+            if not lost and not clash:
+                tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
+                         fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
+            for cre, who in sorted(clash.items()):
+                card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
+                card.pack(fill="x", padx=12, pady=(12, 0))
+                head = tk.Frame(card, bg=CARD)
+                head.pack(fill="x", padx=10, pady=(8, 2))
+                cb_ = tk.Label(head, text=cre, bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 11, "bold underline"))
+                cb_.pack(side="left")
+                cb_.bind("<Button-1>", lambda e, c=cre: copy_text(c))
+                tooltip(cb_, "Click to copy the creature file name, to search for it in Gallery or Propose.")
+                tk.Label(head, text=f"  - {len(who)} creatures want this one creature file, with different "
+                                    "pictures. Click the picture they should all show.",
+                         bg=CARD, fg="#8a6d00").pack(side="left")
+                strip = tk.Frame(card, bg=CARD)
+                strip.pack(fill="x", padx=10, pady=(4, 10))
+                seen_: set = set()
+                for letter, (nm_, path_, _k) in zip("ABCDEFGH", who):
+                    if os.path.normcase(path_) in seen_:
+                        continue
+                    seen_.add(os.path.normcase(path_))
+                    col = tk.Frame(strip, bg=CARD)
+                    col.pack(side="left", padx=(0, 14))
+                    img_ = auto_thumb(path_) if os.path.isfile(path_) else None
+                    if img_ is not None:
+                        lb_ = tk.Label(col, image=img_, bg=CARD, cursor="hand2")   # type: ignore[arg-type]
+                        lb_.image = img_                                 # type: ignore[attr-defined]
+                    else:
+                        lb_ = tk.Label(col, text="(picture missing)", bg=CARD, fg="#b5452f", width=20, height=8)
+                    lb_.pack()
+                    nl_ = tk.Label(col, text=f"{letter}.  {nm_}", bg=CARD, cursor="hand2",
+                                   fg="#1a5fb4", font=("TkDefaultFont", 9, "underline"), wraplength=170)
+                    nl_.pack(fill="x")
+                    nl_.bind("<Button-1>", lambda e, t=nm_: copy_text(t))
+                    tooltip(nl_, "Click to copy this creature's name, to find it in Gallery or Propose.")
+                    use = ttk.Button(col, text=f"Use {letter} for both" if len(who) == 2 else f"Use {letter} for all",
+                                     command=lambda c=cre, q=path_: (settle_clash(c, q), redraw()))
+                    use.pack(fill="x", pady=(3, 0))
+                    tooltip(use, "Point every creature wanting this creature file at this picture.")
+            fixable = sum(1 for v in lost.values() if v)
+            if fixable > 1:
+                hdr = tk.Frame(inner, bg=PANEL)
+                hdr.pack(fill="x", padx=12, pady=(14, 0))
+                all_ = ttk.Button(hdr, text=f"Point all {fixable} at the crop that is there",
+                                  command=lambda: (fix_lost(), redraw()))
+                all_.pack(side="left")
+                tooltip(all_, "Every proposal whose picture is gone but which has another crop of the same "
+                              "picture, in one go.")
+            for k_, alt in lost.items():
+                card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
+                card.pack(fill="x", padx=12, pady=(12, 0))
+                row_ = tk.Frame(card, bg=CARD)
+                row_.pack(fill="x", padx=10, pady=8)
+                nl_ = tk.Label(row_, text=name_of.get(k_, k_), bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 11, "bold underline"))
+                nl_.pack(side="left")
+                nl_.bind("<Button-1>", lambda e, t=name_of.get(k_, k_): copy_text(t))
+                tk.Label(row_, text=f"  - its picture is gone: {Path(props.get(k_, '')).name}",
+                         bg=CARD, fg="#b5452f").pack(side="left")
+                if alt:
+                    b_ = ttk.Button(row_, text="Use the crop that is there",
+                                    command=lambda key=k_, q=alt: (props.__setitem__(key, q), persist_props(),
+                                                                   refresh_table_only(), redraw()))
+                    b_.pack(side="right")
+                    tooltip(b_, f"Point it at {Path(alt).name}, another crop of the same picture.")
+                else:
+                    tk.Label(row_, text="nothing like it is left - propose another",
+                             bg=CARD, fg="#888").pack(side="right")
+            update_prop_label()
+
+        redraw()
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
+        win.bind("<Escape>", lambda e: win.destroy())
 
     def update_prop_label() -> None:
         res = state["res"]
@@ -12140,16 +12270,13 @@ def run_gui() -> None:
                 claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[rowkey(r)]))
         clash = {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_ in v}) > 1}
         if clash:
-            said = [f"{c_}: " + "; ".join(f"{n_} wants {Path(p_).name[:30]}" for n_, p_ in v[:3])
-                    for c_, v in sorted(clash.items())[:8]]
             if not messagebox.askyesno(
                     "Portrait Scout",
-                    f"{len(clash):,} creature file(s) here are claimed by two creatures at once, each wanting a "
-                    "different picture. The game keeps one portrait per file, so the installer writes one over "
-                    "the other and the loser goes quietly:\n\n" + "\n".join(said)
-                    + (f"\n...and {len(clash) - 8:,} more" if len(clash) > 8 else "")
-                    + "\n\nPoint both at the same picture to settle it, or export anyway and let the last one "
-                      "win.\n\nExport anyway?", parent=root):
+                    f"{len(clash):,} creature file(s) are wanted by two creatures at once, each with a different "
+                    "picture, and the game keeps one portrait per file - so one is written over the other.\n\n"
+                    "Problems, on this screen, shows each one with both pictures and settles it in a click.\n\n"
+                    "Export anyway and let the last one win?", parent=root):
+                show_problems()
                 return
         d, ship_lent, take_stock = ask_mod_folder(str(res["mod"]))   # type: ignore[index]
         if not d:
@@ -13243,10 +13370,9 @@ def run_gui() -> None:
 
     share_btn.config(command=share_work)
     takein_btn.config(command=open_work)
-    lost_btn.config(command=fix_lost)
-    tooltip(lost_btn, "Some creatures are proposed a picture that is no longer on the disk - usually one that "
-                      "was cropped again, which deletes the crop it replaces. This points them at the crop "
-                      "that is there, and lists any it cannot place.")
+    lost_btn.config(command=show_problems)
+    tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
+                      "the disk, and creature files two creatures both want. Click to see each one and fix it.")
     tooltip(share_btn, "Put everything another person needs to carry on into one .zip: the pictures you have "
                        "chosen, which creature each one is for, the creatures you have set aside, and what each "
                        "picture was asked for. Their copy of Portrait Scout reads it with 'Import work...'.")
