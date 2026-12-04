@@ -1,6 +1,6 @@
 # Portrait Scout - what changed
 
-## 2.0.1 - 28 November 2026
+## 2.1 - 4 December 2026
 
 ### Changes
 
@@ -85,6 +85,11 @@
 - **Long beards are painted on afterwards, so every dwarf has his own face.** A long beard used to be painted over the bank photo's chin and neck before the picture started, which left only the photo's eyes: every dwarf came out one face with different eyes. Now the first pass paints the dwarf from the whole photo - mouth, chin and jaw included - and a second pass adds the beard the way Change it does ("Give him a long braided beard...", `face_bank.beard_edit`). The creature's own beard style is kept: braided, forked, ringed.
 - **Change it keeps its own wording again.** A sharpness line meant for the monster pass had slipped into Change it's "keep everything else" words.
 - **The gallery's Race filter lists the races again.** It was empty: the Pool tab's own race picker had the same name in the code, and the gallery's list went to the Pool's.
+
+## 2.0.1 - 28 November 2026
+
+### Changes
+
 - **Video memory in Setup's Defaults:** Normal, Low (8-12 GB), Very low (about 6 GB) or No graphics card - passed to the engine as its own switch (Forge Neo's `--lowvram`, `--novram`, `--cpu`; the older Forge's `--always-low-vram`...), from its next start. Slower, but a smaller card, or none, can generate.
 - **Your own generator, said up front:** the README's requirements list it beside the two set-up engines - anything with the Automatic1111 / Forge API, with any model, on this PC or another.
 - **Start Portrait Scout.bat.** Double-click it to start Portrait Scout: it checks for Python 3.8 or newer, tkinter and Pillow first and says what is missing, instead of a black window that closes at once. If Portrait Scout itself cannot start, the error is shown in a window and kept in `temp\portrait_scout_error.txt` to send along.
@@ -93,7 +98,6 @@
 - **Dwarves vary.** Every dwarf was told the same face in words (broad and plump, round ruddy cheeks, a big broad nose), which also kept the per-picture face words from adding a nose, so the bank's faces barely showed. The dwarf words now say only what makes a dwarf (short, stout, heavy-boned, a heavy brow); the face shape and cheeks are picked per dwarf (plump, craggy, square-jawed, jowly...; ruddy, wind-burned, soot-darkened...), and the nose, eyes, age and hair vary per picture. Dwarf women too: their words gave one fixed face (and, because a pick is skipped when the race's words already name that part, kept the dwarf face picks from ever reaching them); they keep "in her fifties, homely and rugged rather than pretty", which is what stops a human girl, and get their face and cheeks from the picks. Press Reset on a dwarf proposed before to pick this up.
 - **Dwarves in proportion.** A dwarf's bank face was painted at a human's size, and a dwarf woman's on the narrow bodice shoulders, so her head came out too big for her body. Dwarves now get a smaller head (`face_bank.scale_by_race`: 0.7) on the broader shoulders (`face_bank.broad`), women too: stout and broad-shouldered, as their words say.
 - **Gibberlings stay off the face bank** (`face_bank.skip`): a furry beast started from a person's face.
-
 
 ## 2.0 - 27 November 2026
 
