@@ -3349,6 +3349,13 @@ CUT_CROP = re.compile(r"_\d+x\d+_z(\d+)(?:_m(-?\d+)_(-?\d+))?\.bmp$", re.I)   # 
 _PIC_EXT = (".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".webp", ".tga", ".gif", ".tif")
 
 
+def same_race(a: object, b: object) -> bool:
+    """Two words naming one race: "Half-Elf" and "half elf", "Drow" and "drow", "NO_RACE" and "no race"."""
+    def n(x: object) -> str:
+        return str(x or "").replace("-", " ").replace("_", " ").strip().lower()
+    return n(a) == n(b)
+
+
 def cut_from(path: str) -> List[Path]:
     """A cut-out portrait, the picture it was cut from, and that picture as it came out of the engine.
 
@@ -9659,12 +9666,14 @@ def run_gui() -> None:
         dent.grid(row=1, column=1, sticky="ew", padx=6)
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
-        reset_btn = ttk.Button(pickrow, text="\u21bb Reset", width=8, command=lambda: pick_reset())
-        tooltip(reset_btn, "Reset: put the description back to what the animation and the creature file say "
-                           "(with Start from on Face bank, without the face, nose, brow and mark words a "
-                           "photograph brings its own of), "
-                           "losing anything typed here and any new face." if not generic else
-                "Reset: back to Human, Male, Fighter, Adult.")
+        reset_btn = ttk.Button(pickrow, text="\u21bb Reset", width=8, command=lambda: pick_rebuild())
+        tooltip(reset_btn, "Reset: write the description again from the picks beside it, as they stand. A race "
+                           "chosen by hand replaces the one the creature file gave, and the old race's words go "
+                           "with it. Anything typed here is lost; the picks and the drawn face stay.")
+        resetall_btn = ttk.Button(pickrow, text="\u21bb Reset all", width=10, command=lambda: pick_reset())
+        tooltip(resetall_btn, "Reset all: the picks back to what the animation and the creature file say, and the "
+                              "description with them, from the creature's first face." if not generic else
+                "Reset all: back to Human, Male, Fighter, Adult.")
 
         def big_edit(var: tk.StringVar, title: str, on_ok: Optional[Callable[[], None]] = None) -> None:
             """A roomy box for text too long to read in one line."""
@@ -9749,6 +9758,7 @@ def run_gui() -> None:
         prow0 = ttk.Frame(pickrow)                                   # what the description is built from
         prow0.pack(side="left")
         reset_btn.pack(side="left", padx=(6, 0))
+        resetall_btn.pack(side="left", padx=(4, 0))
         seed_var = tk.StringVar(value=str(saved.get("seed") or ""))
         ttk.Label(pickrow, text="Seed:").pack(side="left", padx=(18, 4))
         seed_ent = ttk.Entry(pickrow, textvariable=seed_var, width=12)
@@ -9797,7 +9807,21 @@ def run_gui() -> None:
                 cre_cls = aw_[0]
                 class_vals = [cre_cls] + class_vals
             last = [cre_race or last[0], cre_sex or last[1], cre_cls or last[2]]
-        race_v = tk.StringVar(value=str(saved.get("race") or last[0]))
+            try:                                                     # and show the race the description is
+                res_ = str(pg.race_key(r, gs) or "")                  # really written from: a drow filed as an
+            except Exception:  # noqa: BLE001                         # elf, a sirine filed as a fairy. The pick
+                res_ = ""                                             # was the raw race field, so changing it
+            if res_ and not same_race(res_, last[0]):
+                shown_ = next((x for x in race_vals if same_race(x, res_)), res_.title())
+                if shown_ not in race_vals:                           # left the old race's words in the box
+                    race_vals = [shown_] + race_vals
+                last[0] = shown_
+        race0 = str(saved.get("race") or last[0])
+        if not generic and saved.get("race") and same_race(race0, r.get("race")) and not same_race(last[0], r.get("race")):
+            race0 = str(last[0])                                     # saved back when the box showed the raw race
+            #                                                          field: the file's word, not a choice, so it
+            #                                                          must not count as one and pin an elf on a drow
+        race_v = tk.StringVar(value=race0)
         sex_v = tk.StringVar(value=str(saved.get("sex") or last[1]))
         class_v = tk.StringVar(value=str(saved.get("class") or last[2]))
         ages = pg.term_names(gs, "age_terms") or ["Adult"]           # type: ignore[attr-defined]
@@ -9835,8 +9859,13 @@ def run_gui() -> None:
                 row_ = dict(r, race=race, sex=sex, anim=str(r.get("anim") or "") if same_ else f"{cls} {sex} {race}")
                 #   race, gender and role as the creature has them: its own animation, so the sprite's look
                 #   (a beggar's bald head and bare chest) stays when only the scars or the age are changed
-                if race.lower() != str(r.get("race") or "").lower():  # a race picked by hand beats what the
-                    row_["colors"] = {k_: v_ for k_, v_ in (r.get("colors") or {}).items() if k_ != "kind"}   # colors hint
+                if not same_race(race, last[0]):
+                    row_["race_fixed"] = True                         # a race picked by hand is the last word:
+                    #                                                   the name, the sprite and the colors are
+                    #                                                   all read again otherwise, and any of them
+                    #                                                   can put the old race back (picking Dwarf
+                    #                                                   on an Orc Guard kept the orc's tusks)
+                    row_["colors"] = {k_: v_ for k_, v_ in (r.get("colors") or {}).items() if k_ != "kind"}
             row_["colors"] = dict(row_.get("colors") or {})
             for slot_, word_ in color_words().items():               # Colors...: what was picked by hand beats
                 row_["colors"][slot_] = word_                        # the creature file, slot by slot
@@ -9862,8 +9891,22 @@ def run_gui() -> None:
                 pass
             desc_var.set(t)
 
+        def pick_rebuild() -> None:
+            """Reset: the description written again from the picks as they stand. Picking Dwarf where the file
+            said Orc used to leave the orc's words in the box until the picks were reset back to Orc as well -
+            this takes the old race's words out and puts the chosen one's in, and keeps the choice."""
+            notes.setdefault(key, {}).pop("desc", None)              # or a typed description comes back later
+            save_settings(st)
+            pick_changed()
+            gstat.set("Description written again from the picks.")
+
         def pick_reset() -> None:
             st.pop("generic_pick", None)
+            notes.setdefault(key, {}).pop("desc", None)
+            if not generic:
+                fvars.pop(key, None)                                 # back to this creature's first face: the
+                r["face_variant"] = 0                                # tooltip always said Reset lost a new one
+            save_settings(st)
             race_v.set(last[0] if not generic else "Human")
             sex_v.set(last[1] if not generic else "Male")
             class_v.set(last[2] if not generic else "Fighter")

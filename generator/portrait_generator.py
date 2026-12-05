@@ -608,24 +608,22 @@ def vary_merge(desc: str, words: str, settings: Optional[dict] = None) -> str:
     return ", ".join(p for p in parts if p)
 
 
-def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: str = "",
-             mood: str = "", scars: str = "", grime: str = "", beard: str = "") -> Tuple[str, str]:
-    """(subject, character) from a Portrait Scout row: gender, race and the animation name (which says what the
-    speaker wears: 'Cleric Female Elf', 'Peasant Woman', 'Fat Man'). Nothing here is certain - it is a starting
-    point the user can edit before generating.
-    The parts, each saying one thing: race and body, Age, Look (the face), Mood (the expression), Role (who they
-    are - from the animation name unless one is picked) and Outfit (what they wear - the role's own unless one
-    is picked), with the creature's own colors put into the outfit."""
+_SPRITE_RACES = ("half elf", "half orc", "elf", "dwarf", "halfling", "gnome", "human")
+
+
+def race_key(row: dict, settings: dict) -> str:
+    """What race a creature's words should be written from, weighing everything the install says about it: the
+    race field, the sprite it walks about as, the colors it was given, and its name. Each line below is one
+    piece of evidence beating a weaker one. row["race_fixed"] skips the lot - a race picked by hand on the
+    Propose tab is the last word, or picking Dwarf where the name says Orc Guard would keep the orc's tusks."""
     race = str(row.get("race") or "").strip()
     anim = str(row.get("anim") or "").strip()
-    sex = str(row.get("sex") or "").strip().lower()
     aw = set(re.findall(r"[a-z]+", anim.lower()))
-    gender = "female" if aw & {"female", "woman", "girl"} else "male" if aw & {"male", "man", "boy"} else \
-             "female" if sex == "female" else "male" if sex == "male" else ""   # the sprite's gender first
     races = {k: v for k, v in settings.get("race_terms", {}).items() if not k.startswith("_")}
     rkey = race.lower().replace("-", " ").replace("_", " ")
     rkey = re.sub(r"^half ?(orc|elf|ogre)$", r"half \1", rkey)      # RACE.IDS writes HALFORC, HALFELF
-    _SPRITE_RACES = ("half elf", "half orc", "elf", "dwarf", "halfling", "gnome", "human")
+    if row.get("race_fixed"):                                        # chosen by hand: no more guessing
+        return rkey if rkey not in ("no race", "norace", "none") else ""
     anim_race = next((k for k in _SPRITE_RACES if set(k.split()) <= aw), "")
     if rkey in ("no race", "norace", "none"):                        # RACE.IDS NO_RACE: say nothing, or
         rkey = ""                                                    # "the head and face of a no race"
@@ -668,6 +666,26 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     spr0 = sprite(anim, settings)
     if spr0.get("race") and rkey not in _SPRITE_RACES:             # Mia the lycanthrope walks around as a human
         rkey = str(spr0["race"])                                     # girl: the sprite shows what she looks like
+    return rkey
+
+
+def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: str = "",
+             mood: str = "", scars: str = "", grime: str = "", beard: str = "") -> Tuple[str, str]:
+    """(subject, character) from a Portrait Scout row: gender, race and the animation name (which says what the
+    speaker wears: 'Cleric Female Elf', 'Peasant Woman', 'Fat Man'). Nothing here is certain - it is a starting
+    point the user can edit before generating.
+    The parts, each saying one thing: race and body, Age, Look (the face), Mood (the expression), Role (who they
+    are - from the animation name unless one is picked) and Outfit (what they wear - the role's own unless one
+    is picked), with the creature's own colors put into the outfit."""
+    race = str(row.get("race") or "").strip()
+    anim = str(row.get("anim") or "").strip()
+    sex = str(row.get("sex") or "").strip().lower()
+    aw = set(re.findall(r"[a-z]+", anim.lower()))
+    gender = "female" if aw & {"female", "woman", "girl"} else "male" if aw & {"male", "man", "boy"} else \
+             "female" if sex == "female" else "male" if sex == "male" else ""   # the sprite's gender first
+    races = {k: v for k, v in settings.get("race_terms", {}).items() if not k.startswith("_")}
+    rkey = race_key(row, settings)                                   # the race the words are written from, from
+    spr0 = sprite(anim, settings)                                    # every piece of evidence the install gives
     child = bool(spr0.get("child")) or age == "Child"
     race_txt = races.get(rkey, "")
     if gender == "female":                                           # a woman of some races needs her own words:

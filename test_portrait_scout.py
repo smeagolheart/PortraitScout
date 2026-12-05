@@ -202,5 +202,16 @@ class TestToPortraitBmp(unittest.TestCase):
             dst.unlink(missing_ok=True)
 
 
+    def test_same_race(self):
+        """Race words from the creature file, the sprite and the dropdown all spelled differently."""
+        self.assertTrue(ps.same_race("Half-Elf", "half elf"))
+        self.assertTrue(ps.same_race("Drow", "drow"))
+        self.assertTrue(ps.same_race("NO_RACE", "no race"))
+        self.assertTrue(ps.same_race("  Dwarf ", "dwarf"))
+        self.assertFalse(ps.same_race("Elf", "Half-Elf"))
+        self.assertFalse(ps.same_race("Orc", "Half-Orc"))
+        self.assertFalse(ps.same_race("", "Human"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
