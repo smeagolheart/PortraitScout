@@ -814,6 +814,8 @@
   },
   "outfit_cold": "lined with fur against the cold",
   "_outfit_cold": "Words added to whatever a creature wears, and only when it wears something: \"lined with fur against the cold\" for an Icewind Dale run. Empty by default. This is where cold-weather clothing belongs - a style is painted on every creature alike, so clothing put there dresses dragons and kegs too.",
+  "race_unwritten": "{race}, with the head and face of a {race} and not of a person",
+  "_race_unwritten": "What is said about a race nobody has written a line for in race_terms. {race} is the race's name. It is never used for a race that has its own line, so the surest way to be rid of it for one race is to write that race a line. Empty to say only the race's name. Mind that the words 'not of a person' are also how the face bank knows to leave a creature alone: a race with nothing else beastly in its words will start from a human photograph once they are gone, so put that race in face_bank.skip as well.",
   "outfit_metal": "{color} buckles and clasps",
   "_outfit_metal": "The metal fittings on what a creature wears, from the metal color in its own file. {color} is that color. Empty to say nothing about fittings at all. Only on a creature that wears something, and only when the color names a metal - see metal_words.",
   "metal_words": [

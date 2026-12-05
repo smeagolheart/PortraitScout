@@ -406,6 +406,8 @@ def _weighted(rnd: object, pool: object, skip: tuple = ()) -> str:
     return str(rnd.choices([k for k, _ in items], weights=[w for _, w in items])[0])   # type: ignore[attr-defined]
 
 
+_RACE_UNWRITTEN = "{race}, with the head and face of a {race} and not of a person"
+
 _BEASTLY = re.compile(r"\b(were\w*|lycanthrope|wolf|wolf's|fur|furred|muzzle|snout|fangs|beak|feathers?|"
                       r"tentacles?|hyena|gnoll|lizard|fish|scales|scaled|insect|mandibles|rat|animal|beast|"
                       r"not of a person|skeleton|skull|bones|undead spirit|mind flayer|beholder|golem|elemental|"
@@ -695,8 +697,11 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
         race_txt = re.sub(r",\s*[^,]*\bbeard\b[^,]*", "", race_txt)   # instead of the race's own
         race_txt = f"{race_txt}, {beard_pick}"
     if not race_txt and rkey:                                        # a race nobody has written a line for: the
-        race_txt = (f"{rkey}, with the head and face of a {rkey} and not of a person"   # model paints a human
-                    if rkey not in _HUMANOID else rkey)              # unless it is told plainly not to
+        tmpl_ = settings.get("race_unwritten")                       # model paints a human unless it is told
+        tmpl_ = _RACE_UNWRITTEN if tmpl_ is None else str(tmpl_)     # otherwise. Only ever for a race with no
+        race_txt = rkey if (rkey in _HUMANOID or not tmpl_) else tmpl_.replace("{race}", rkey)
+        #                                                              line of its own in race_terms: write one
+        #                                                              for djinni and this is never reached
     if rkey and rkey not in _HUMANOID and rkey not in races and (not gender or _BEASTLY.search(rkey)):
         #                                                              a wolf, male or not, wears no tunic: its
         #                                                              file's colors are a sprite's, not clothes
