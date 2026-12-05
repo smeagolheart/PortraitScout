@@ -8652,8 +8652,11 @@ def run_gui() -> None:
                        + (f" {left_} of them look too different to wear it and start without one." if left_ else ""))
         d[str(res["mod"])] = lst                                     # type: ignore[index]
         save_settings(st)
-        state["page"] = 0
-        refresh()
+        refresh()                                                    # on the page it was done from: decloning
+        #                                                              one creature is no reason to be sent back
+        #                                                              to the first page of the list. Both views
+        #                                                              hold the page to what there is room for,
+        #                                                              so a shorter list cannot strand it
 
     def mark_party(res: dict) -> None:
         """Flag the creatures the game (or a mod) treats as joinable NPCs: they are in the party dialog tables."""
