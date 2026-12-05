@@ -3323,6 +3323,29 @@ CUT_MARK = re.compile(r"_\d+x\d+_z\d+(_m-?\d+_-?\d+)?\.bmp$", re.I)   # what "Us
 CUT_CROP = re.compile(r"_\d+x\d+_z(\d+)(?:_m(-?\d+)_(-?\d+))?\.bmp$", re.I)   # ...and the zoom and nudge in it
 
 
+_PIC_EXT = (".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".webp", ".tga", ".gif", ".tif")
+
+
+def cut_from(path: str) -> List[Path]:
+    """A cut-out portrait, the picture it was cut from, and that picture as it came out of the engine.
+
+    Keeping the proposal alone is no use: a portrait can only be cropped again from the picture it was cut
+    from, so throwing that away leaves a proposal nothing can re-cut - a file name on a card with no picture
+    behind it. plain_of knows about _touch, _skin and _ghost but not about a crop's own mark, which is what
+    sits between a proposal and its source."""
+    q = Path(path)
+    out = [q]
+    m = CUT_MARK.search(q.name)
+    if not m:
+        out.append(plain_of(str(q)))
+        return out
+    stem = q.name[:m.start()]
+    src = next((x for x in (q.with_name(stem + e) for e in _PIC_EXT) if x.is_file()), None)
+    if src is not None:
+        out += [src, plain_of(str(src))]
+    return out
+
+
 def lost_proposals(props: Dict[str, str]) -> Dict[str, str]:
     """Proposals whose picture is no longer on the disk -> another crop of the same picture, where there is
     one. A re-crop deletes the cut-out it replaces, so the name in the proposal can be left pointing at it."""
@@ -5743,10 +5766,23 @@ def run_gui() -> None:
         auto_counts()
 
     def auto_keepers(ent: dict, key_: str = "") -> Set[str]:
-        """The pictures of a batch that a discard must not touch: the one proposed, the one picked but not
-        applied yet, and any another creature is wearing. Normcased, and never the empty string, which is
-        no path."""
-        return ({os.path.normcase(str(ent.get(k) or "")) for k in ("chosen", "sel")} | worn_elsewhere(key_)) - {""}
+        """The pictures of a batch that a discard or a reroll must not touch: the one proposed, the one picked
+        but not applied yet, the picture either of them was cut from, and any another creature is wearing.
+
+        A card whose portrait was proposed in Propose holds the word "elsewhere" in chosen rather than a path,
+        and its real file in bmp - so sparing chosen spared nothing at all, and a reroll swept away the picture
+        the proposal had been cut from. With the source gone the proposal could not be cropped again, which is
+        how a touched-up portrait came back as a file name with no picture behind it. Cut and source both stay
+        now, and the proposal itself is read from props rather than trusted to the card."""
+        held = {str(ent.get(k) or "") for k in ("chosen", "sel", "bmp")}
+        held.add(str(props.get(key_) or ""))
+        out: Set[str] = set()
+        for q in held - {"", "keep", "elsewhere"}:               # "keep" and "elsewhere" are answers, not files
+            try:
+                out |= {os.path.normcase(str(x)) for x in cut_from(q)}   # the cut, its picture, its original
+            except (OSError, ValueError):
+                out.add(os.path.normcase(q))
+        return (out | worn_elsewhere(key_)) - {""}
 
     def auto_discard(r: dict, only_unchosen: bool = False) -> None:
         """Delete a creature's batch pictures: all of them, or only the ones neither proposed nor picked."""
@@ -6598,19 +6634,17 @@ def run_gui() -> None:
         generate_dialog(r)
 
     def auto_reroll(r: dict) -> None:
-        ent = auto_store().get(rowkey(r)) or {}
-        chosen_ = str(ent.get("chosen") or "")
-        safe_ = worn_elsewhere(rowkey(r))                            # a picture another creature wears stays
-        held_ = [p for p in ent.get("paths", []) if os.path.normcase(p) in safe_
-                 and os.path.normcase(p) != os.path.normcase(chosen_)]
-        for p in [p for p in ent.get("paths", []) if os.path.normcase(p) != os.path.normcase(chosen_)
-                  and os.path.normcase(p) not in safe_]:
+        key_ = rowkey(r)
+        ent = auto_store().get(key_) or {}
+        safe_ = auto_keepers(ent, key_)                              # the proposal, what it was cut from, and
+        held_ = [p for p in ent.get("paths", []) if os.path.normcase(p) in safe_]   # what another creature wears
+        for p in [p for p in ent.get("paths", []) if os.path.normcase(p) not in safe_]:
             try:
                 os.remove(p)
             except OSError:
                 pass
             (auto_ui["imgs"]).pop(p, None)                           # type: ignore[union-attr]
-        ent["paths"] = [p for p in ([chosen_] + list(held_)) if p and os.path.isfile(p)]
+        ent["paths"] = [p for p in held_ if p and os.path.isfile(p)]
         if ent.get("sel") and ent["sel"] != "keep" and not os.path.isfile(str(ent["sel"])):
             ent.pop("sel", None)
         save_settings(st)
