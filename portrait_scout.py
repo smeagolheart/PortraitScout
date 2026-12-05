@@ -6049,6 +6049,7 @@ def run_gui() -> None:
         the same race and sex come first, and for a decloned creature the rest of its own bunch come first of all.
         on_take gets the picture chosen; say reports."""
         generic = not any(mine)
+        PICK_CELL = THUMB_W + 22                                     # a thumbnail, its padding and its border
         kin = {str(c).upper() for c in (kin or set())}
         spare = list(spare_pictures(pool_folder(), pool_used()))
         if not spare:
@@ -6100,9 +6101,9 @@ def run_gui() -> None:
             page_["n"] = max(0, min(last_, page_["n"] + d if to is None else to))
             fill()
             cv.yview_moveto(0)
-        navbar = tk.Frame(w)
-        navbar.pack(fill="x", padx=10)
-        cv = tk.Canvas(w, bg=CARD, highlightthickness=0, width=5 * 170, height=3 * 230)
+        navbar = tk.Frame(bar2_)                                     # the pager sits on the Find row: both were
+        navbar.pack(side="right")                                    # a line of their own with room to spare
+        cv = tk.Canvas(w, bg=CARD, highlightthickness=0, width=5 * PICK_CELL, height=3 * 230)
         sb = ttk.Scrollbar(w, orient="vertical", command=cv.yview)
         cv.configure(yscrollcommand=sb.set)
         cv.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=10)
@@ -6116,8 +6117,10 @@ def run_gui() -> None:
 
         def cols_now() -> int:
             """How many pictures fit across. It was five whatever the window was, so widening the window gave
-            five pictures and a field of empty canvas."""
-            return max(1, min(16, max(1, cv.winfo_width()) // 174))
+            five pictures and a field of empty canvas - and at the window's own width five never quite fitted,
+            a cell being THUMB_W and its padding and border."""
+            w_ = cv.winfo_width()
+            return max(1, min(16, (w_ if w_ > 1 else cv.winfo_reqwidth()) // PICK_CELL))
 
         def recols(_e: object = None) -> None:
             want = cols_now()
