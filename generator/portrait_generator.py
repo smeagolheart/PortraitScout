@@ -299,6 +299,7 @@ _BALD = ("bald", "balding", "hairless")
 _SUBRACE = {"drow": "elf", "duergar": "dwarf", "svirfneblin": "gnome"}   # a kind the race field can only call
 #                                                                  by its parent race
 _NAME_BLIND = frozenset(("shadow",))    # the Shadow Thieves are a guild of people, not forty-five living shadows
+_OF_WHAT = re.compile(r"\bof\s+(?:the\s+)?\w+", re.I)   # ...and "of the Dragon" names a cult, not a dragon
 _VAGUE_RACES = frozenset(("human", "fairy", "demonic", "monster", "animal", "mammal", "no race", "undead",
                           "giant", "golem", "elemental", "statue"))
 _COVERED_HEAD = ("helm", "hood", "coif", "cowl", "turban", "veil")
@@ -647,7 +648,12 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
                                                      or _SUBRACE.get(said_kind) == rkey):
         rkey = said_kind                                             # a drow filed as an elf - but a goblin
         #                                                              wearing a kobold's colors is still a goblin
-    named = set(re.findall(r"[a-z]+", str(row.get("name") or "").lower()))
+    name_ = _OF_WHAT.sub(" ", str(row.get("name") or "").lower())    # "Cult of the Dragon Necromancer" is a man
+    named = set(re.findall(r"[a-z]+", name_))                        # of that cult, not a dragon: what a creature
+    #                                                                  is named after is not what it is. A Goblin
+    #                                                                  Sorcerer and a Coldhearth Lich are still
+    #                                                                  read from their names - only what follows
+    #                                                                  "of" is set aside
     kind = next((k for k in sorted((x for x in races if x and set(x.split()) <= named),
                                    key=lambda x: -len(x.split())) if k not in _NAME_BLIND), "")
     if (kind and kind != rkey and (rkey in _VAGUE_RACES or rkey in _SPRITE_RACES or kind.endswith(" " + rkey))
