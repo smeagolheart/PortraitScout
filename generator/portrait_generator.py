@@ -1484,7 +1484,9 @@ def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]
     face's path says it (male_*.png, female_*.png), any of them otherwise; None when there are none. A broad
     race (face_bank.broad: dwarves) takes the broader men's shoulders whatever its gender - a dwarf woman on a
     bodice came out narrow, not stout."""
-    d = bank_root(settings) / "_bodies"
+    if not (settings.get("face_bank") or {}).get("body", True):
+        return None                                              # no body at all: shoulders of plain noise, and
+    d = bank_root(settings) / "_bodies"                          # whatever the words say to wear
     parts = {x.lower() for x in Path(face).parts}
     sex = "female" if "female" in parts else "male" if "male" in parts else ""
     low_ = str(text or "").lower()
