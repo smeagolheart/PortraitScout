@@ -1499,8 +1499,31 @@ def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]
     except OSError:
         return None
     fb_ = settings.get("face_bank") or {}
-    return _wider(raw, float(fb_.get("body_wide", 1.0)),
-                  float(fb_.get("body_from", 0.45))) if sex == "female" else raw
+    if sex == "female":
+        raw = _wider(raw, float(fb_.get("body_wide", 1.0)), float(fb_.get("body_from", 0.45)))
+    return _softer(raw, float(fb_.get("body_soft", 0.02)))
+
+
+def _softer(data: bytes, by: float) -> bytes:
+    """A body picture with its detail taken off, keeping its light and dark.
+
+    The body is there for the shape of a pair of shoulders and the way the light falls on folds - not for the
+    garment itself, which the words are meant to decide. Five of the eight pictures wear a laced front, and
+    once the face was painted smaller there was enough of the body showing for that lacing to come through
+    every portrait: the same stitched placket down the middle of a priest, a farmhand and an orc alike. Blurred
+    by about a fiftieth of the width, the lacing and the quilting go and the folds stay."""
+    if by <= 0:
+        return data
+    try:
+        import io as _io
+        from PIL import Image, ImageFilter
+        im = Image.open(_io.BytesIO(data)).convert("RGB")
+        im = im.filter(ImageFilter.GaussianBlur(max(1.0, im.size[0] * by)))
+        keep = _io.BytesIO()
+        im.save(keep, "PNG")
+        return keep.getvalue()
+    except Exception:  # noqa: BLE001 - the sharp body is better than none
+        return data
 
 
 def _wider(data: bytes, by: float, start: float = 0.45) -> bytes:
