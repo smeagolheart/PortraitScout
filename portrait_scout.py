@@ -7050,6 +7050,7 @@ def run_gui() -> None:
         st["start_strength"] = 0.68                                  # 0.77 was for 4 steps: the bank now uses 6
     st["start_v2"] = True
     start_k = tk.StringVar(value=str(st.get("start_strength") or "0.68"))
+    two_v = tk.BooleanVar(value=bool(st.get("two_pass", True)))      # the monster's second pass, per run
 
     def start_keep(*_a: object) -> None:
         if start_v.get() != "A folder...":
@@ -7118,8 +7119,12 @@ def run_gui() -> None:
 
     def start_edit(pg_: object, gs_: dict, desc: str = "", race: str = "", anim: str = "",
                    src: str = "") -> dict:
-        """A monster started from the face bank is painted twice: the face, then the monster in words."""
-        if not desc or not hasattr(pg_, "monster_edit") or "faces" not in Path(str(src or "")).parts:
+        """A monster started from the face bank is painted twice: the face, then the monster in words.
+
+        Off with the Two passes tick: the bank face still gives every troll a different face to start from -
+        painted from the words alone they all come out the same one - but nothing is painted over it after."""
+        if not two_v.get() or not desc or not hasattr(pg_, "monster_edit") \
+                or "faces" not in Path(str(src or "")).parts:
             return {}
         ed_ = pg_.monster_edit(gs_, desc, race, anim)                # type: ignore[attr-defined]
         if not ed_ and hasattr(pg_, "beard_edit") and not (hasattr(pg_, "bank_monster") and pg_.bank_monster(gs_, desc, race)):
@@ -7217,12 +7222,18 @@ def run_gui() -> None:
         box.bind("<<ComboboxSelected>>",
                  lambda e, v=sv: start_folder_pick(v) if (v or start_v).get() == "A folder..." else None, add="+")
         spn = ttk.Spinbox(bar, from_=0.3, to=1.0, increment=0.01, width=5, textvariable=sk or start_k)
+        two = ttk.Checkbutton(bar, text="Two passes", variable=two_v,
+                              command=lambda: (st.__setitem__("two_pass", two_v.get()), save_settings(st)))
+        tooltip(two, "A monster from the face bank is painted twice: the face first, then the monster over it. "
+                     "Untick to stop at the face - the bank still gives each one a face of its own, which is "
+                     "what words alone cannot do, but nothing is repainted on top. Also stops a long beard "
+                     "being painted on afterwards.")
         tooltip(box, "Face bank: each picture starts from a new face from the faces folder, so faces differ. "
                      "Its portrait: from the creature's own portrait. A folder: from a picture named after "
                      "the creature file (ACCALIA.bmp), for a set of old portraits to repaint - a creature "
                      "with none in there falls back to the face bank. Nothing: plain.")
         tooltip(spn, "Strength: how far a picture may move from its start face (about 0.6-0.72). Lower keeps more of it.")
-        order = (lab, box, spn) if side == "left" else (spn, box, lab)
+        order = (lab, box, spn, two) if side == "left" else (two, spn, box, lab)
         for i_, w_ in enumerate(order):
             w_.pack(side=side, padx=((14 if side == "left" else 2), 4) if i_ == 0 else (0, 4))
         return box
