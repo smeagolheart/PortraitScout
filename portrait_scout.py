@@ -774,6 +774,14 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
         else:
             merged[r["name"].casefold()].append(r)
     out = sorted(rows.values(), key=lambda r: (-r["lines"], r["name"].lower()))
+    for r in out:                                                    # a row holding more than one creature file
+        if len(r.get("_infos") or []) < 2:                           # takes the look of the first of them, so the
+            continue                                                 # six Kuldahar peasants - 20PESF1 to 20PESM3,
+        for cc in r["_infos"]:                                       # three women and three men - were all filed
+            if "_sex" not in cc:                                     # as whichever came first. What the pool and
+                lk_ = look_of(cc)                                    # Declone need is each file's own, so it is
+                cc["_race"] = str(lk_.get("race") or "")             # worked out once here and kept on the file
+                cc["_sex"] = str(lk_.get("sex") or "")
     for r in out:
         # One dialog shared by a dozen creature files (DTOWNGEN: the chair-sitters, the stool-sitters, the men and
         # the women of Kuldahar) is one row, and one portrait would go to all of them. Each file gets a row of its
@@ -4831,8 +4839,13 @@ def run_gui() -> None:
         if state.get("pool_who") is None:
             by: Dict[str, Tuple[str, str]] = {}
             for o in (all_rows() if state["res"] else []):
-                for c_ in (o.get("cre_list") or []):
-                    by[str(c_).upper()] = (str(o.get("race") or ""), str(o.get("sex") or ""))
+                own_ = {str(i.get("cre") or "").upper(): (str(i.get("_race") or ""), str(i.get("_sex") or ""))
+                        for i in (o.get("_infos") or []) if i.get("_race") or i.get("_sex")}
+                for c_ in (o.get("cre_list") or []):                 # a row shared by several creature files
+                    u_ = str(c_).upper()                             # holds one race and sex for all of them -
+                    by[u_] = own_.get(u_) or (str(o.get("race") or ""), str(o.get("sex") or ""))
+                    #                          the six Kuldahar peasants were all "Human Male" on the row, so
+                    #                          "Only Human Male" in the pool showed the three women too
             state["pool_who"] = by
         return state["pool_who"]                                     # type: ignore[return-value]
 
@@ -6084,6 +6097,28 @@ def run_gui() -> None:
         hold: List[object] = []
         ticked: Dict[str, tk.BooleanVar] = {}
         cur = {"i": 0, "cells": []}                                  # the keyboard's place: (cell, picture)
+        cols_ = {"n": 5}
+
+        def cols_now() -> int:
+            """How many pictures fit across. It was five whatever the window was, so widening the window gave
+            five pictures and a field of empty canvas."""
+            return max(1, min(16, max(1, cv.winfo_width()) // 174))
+
+        def recols(_e: object = None) -> None:
+            want = cols_now()
+            if want == cols_["n"] or not cur["cells"]:
+                cols_["n"] = want
+                return
+            cols_["n"] = want
+            for i_, (c_, _q) in enumerate(cur["cells"]):
+                try:
+                    c_.grid_configure(row=i_ // want, column=i_ % want)
+                except tk.TclError:
+                    pass
+            inner.update_idletasks()
+            cv.configure(scrollregion=cv.bbox("all"))
+
+        cv.bind("<Configure>", recols, add="+")
 
         def spare_gone(q: Path) -> None:
             """Delete a spare from inside the chooser: the ones that came out wrong go for good."""
@@ -6193,11 +6228,12 @@ def run_gui() -> None:
             ticked.clear()
             cur["cells"] = []
             first_ = page_["n"] * PICK_PAGE
+            cols_["n"] = cols_now()
             for i, q in enumerate(lot[first_:first_ + PICK_PAGE]):
                 cell = tk.Frame(inner, bg=CARD, padx=4, pady=4, highlightthickness=3,
                                 highlightbackground=CARD, highlightcolor=CARD)
                 cur["cells"].append((cell, q))
-                cell.grid(row=i // 5, column=i % 5, padx=4, pady=4, sticky="n")
+                cell.grid(row=i // cols_["n"], column=i % cols_["n"], padx=4, pady=4, sticky="n")
                 im = load_thumb(str(q))
                 lb_ = tk.Label(cell, image=im, bg=CARD, cursor="hand2") if im else \
                     tk.Label(cell, text="(no preview)", bg=CARD, width=18, height=6)
