@@ -785,25 +785,35 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     for r in out:
         # One dialog shared by a dozen creature files (DTOWNGEN: the chair-sitters, the stool-sitters, the men and
         # the women of Kuldahar) is one row, and one portrait would go to all of them. Each file gets a row of its
-        # own to Declone into, so the women need not wear a man's face. Rows a name-only merge made keep theirs.
-        if r.get("parts") or len(r["cres"]) < 2 or len(r.get("_infos") or []) < 2:
+        # own to Declone into, so the women need not wear a man's face. A row a name-only merge already split
+        # is split again inside each of its parts: three conversations all called "Monk", four creature files
+        # behind the first of them, used to spend its one Declone on the three and leave the four together.
+        base = r.get("parts") or [r]
+        if len(r["cres"]) < 2 or len(r.get("_infos") or []) < 2:
             continue
         parts = []
-        for cc in r["_infos"]:
-            one = _snapshot(r)
-            one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
-            one.update(look_of(cc))
-            one["large"] = "" if cc["large"].upper() in NO_PORTRAIT else cc["large"]
-            one["small"] = "" if cc["small"].upper() in NO_PORTRAIT else cc["small"]
-            own = strip_name(cc["long"]) or strip_name(cc["short"])
-            one["name"] = own if own and own != r["name"] else f"{r['name']} ({cc['cre']})"
-            #                                                        KUMIREK is Mirek, sharing the townsfolk dialog;
-            #                                                        the rest are told apart by their file
-            one["origin"] = list(r.get("origin") or []) + [
-                f"Creature file {cc['cre']}, one of the {len(r['_infos'])} that share this conversation. "
-                "Decloned, so it can have a portrait of its own."]
-            parts.append(one)
-        r["parts"] = parts
+        for b in base:
+            infos = list({c["cre"]: c for c in (b.get("_infos") or [])}.values())
+            if len(infos) < 2:
+                if r.get("parts"):
+                    parts.append(b)                                  # one creature file: it is already alone
+                continue
+            for cc in infos:
+                one = _snapshot(b)
+                one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
+                one.update(look_of(cc))
+                one["large"] = "" if cc["large"].upper() in NO_PORTRAIT else cc["large"]
+                one["small"] = "" if cc["small"].upper() in NO_PORTRAIT else cc["small"]
+                own = strip_name(cc["long"]) or strip_name(cc["short"])
+                one["name"] = own if own and own != b["name"] else f"{b['name']} ({cc['cre']})"
+                #                                                    KUMIREK is Mirek, sharing the townsfolk dialog;
+                #                                                    the rest are told apart by their file
+                one["origin"] = list(b.get("origin") or []) + [
+                    f"Creature file {cc['cre']}, one of the {len(infos)} that share this conversation. "
+                    "Decloned, so it can have a portrait of its own."]
+                parts.append(one)
+        if len(parts) > 1:
+            r["parts"] = parts
 
     def bmp_dims(nm: str) -> str:
         b = game.get(nm, T_BMP, 64) if nm else None
@@ -1834,30 +1844,35 @@ def analyze_source(game_dir: str, mod_dir: str, merge_names: bool = False, progr
         if len(bits[key]) > 1:
             g["parts"] = bits[key]
     for g in rows.values():                                          # several creature files behind one dialog:
-        infos_ = list({c["cre"]: c for c in (g.get("_infos") or [])}.values())   # a row each, so Declone can give
-        if g.get("parts") or len(infos_) < 2:                        # each file a portrait of its own
-            continue
-        parts_ = []
-        for cc in infos_:
-            one = _snapshot(g)
-            one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
-            an_ = (anim_ids.get(cc["anim"]) or anim_ids.get(cc["anim"] & 0xFF00) or "") if cc["anim"] else ""
-            said_ = nice(race_ids.get(cc["race"], "")) or RACE_FALLBACK.get(
-                cc["race"], f"race {cc['race']}" if cc["race"] else "")
-            one["race"] = race_for_look(said_, an_, str(one.get("name") or ""))
-            one["race_was"] = said_ if one["race"] != said_ else ""
-            one["sex"] = SEX_NAMES.get(cc["sex"], "")
-            one["anim"] = nice(an_) or (f"0x{cc['anim']:04X}" if cc["anim"] else "")
-            if pal_ and cc.get("colors"):
-                one["colors"] = creature_colors(cc.get("colors") or [], pal_, rsets_, str(cc.get("cre") or ""))
-            one["large"] = "" if (cc["large"] or "").upper() in NO_PORTRAIT else cc["large"]
-            one["small"] = "" if (cc["small"] or "").upper() in NO_PORTRAIT else cc["small"]
-            one["name"] = f"{g['name']} ({cc['cre']})"
-            one["origin"] = list(g.get("origin") or []) + [
-                f"Creature file {cc['cre']}, one of the {len(infos_)} that share this conversation. "
-                "Decloned, so it can have a portrait of its own."]
-            parts_.append(one)
-        g["parts"] = parts_
+        base_ = g.get("parts") or [g]                                # a row each, so Declone can give each file
+        parts_ = []                                                  # a portrait of its own - and a row a name
+        for b_ in base_:                                             # merge already split is split again inside
+            infos_ = list({c["cre"]: c for c in (b_.get("_infos") or [])}.values())   # each of its parts
+            if len(infos_) < 2:
+                if g.get("parts"):
+                    parts_.append(b_)                                # one creature file: it is already alone
+                continue
+            for cc in infos_:
+                one = _snapshot(b_)
+                one["one_cre"], one["cres"], one["_infos"] = cc["cre"], [cc["cre"]], [cc]
+                an_ = (anim_ids.get(cc["anim"]) or anim_ids.get(cc["anim"] & 0xFF00) or "") if cc["anim"] else ""
+                said_ = nice(race_ids.get(cc["race"], "")) or RACE_FALLBACK.get(
+                    cc["race"], f"race {cc['race']}" if cc["race"] else "")
+                one["race"] = race_for_look(said_, an_, str(one.get("name") or ""))
+                one["race_was"] = said_ if one["race"] != said_ else ""
+                one["sex"] = SEX_NAMES.get(cc["sex"], "")
+                one["anim"] = nice(an_) or (f"0x{cc['anim']:04X}" if cc["anim"] else "")
+                if pal_ and cc.get("colors"):
+                    one["colors"] = creature_colors(cc.get("colors") or [], pal_, rsets_, str(cc.get("cre") or ""))
+                one["large"] = "" if (cc["large"] or "").upper() in NO_PORTRAIT else cc["large"]
+                one["small"] = "" if (cc["small"] or "").upper() in NO_PORTRAIT else cc["small"]
+                one["name"] = f"{b_['name']} ({cc['cre']})"
+                one["origin"] = list(b_.get("origin") or []) + [
+                    f"Creature file {cc['cre']}, one of the {len(infos_)} that share this conversation. "
+                    "Decloned, so it can have a portrait of its own."]
+                parts_.append(one)
+        if len(parts_) > 1:
+            g["parts"] = parts_
     out = sorted(rows.values(), key=lambda r: (-r["lines"], r["name"].lower()))
     every = out + [p for r_ in out for p in (r_.get("parts") or [])]
 
