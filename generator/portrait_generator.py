@@ -120,6 +120,7 @@ DEFAULTS: dict = {
 }
 _SEED: dict = json.loads(json.dumps(DEFAULTS))                       # what a new settings.json starts as: your
 DEFAULTS.update(_load_looks())                                       # own settings, not a frozen copy of the
+_LOOKS_AT: dict = {"at": None}                                       # when looks.json was last read
 #                                                                      words - those stay live in looks.json
 
 
@@ -156,9 +157,30 @@ def _drop_look_keys(had: dict) -> dict:
     return kept
 
 
+def _looks_fresh() -> None:
+    """Read looks.json again when it has changed on disk.
+
+    It used to be read once, as the module was imported, while settings.json was read on every call - so an
+    edit to the one file that decides how the pictures look did nothing at all until Portrait Scout was
+    restarted, and it was easy to conclude the wording lived somewhere else. A half-written file leaves what
+    we already have in place."""
+    try:
+        at = LOOKS_FILE.stat().st_mtime_ns
+    except OSError:
+        return
+    if _LOOKS_AT.get("at") == at:
+        return
+    try:
+        DEFAULTS.update(_load_looks())
+    except RuntimeError:
+        return                                                   # being saved right now: keep the last good read
+    _LOOKS_AT["at"] = at
+
+
 def load_settings() -> dict:
     """settings.json merged over the defaults; the file is written on first use so there is something to edit.
     The words come from looks.json only: see _drop_look_keys."""
+    _looks_fresh()
     if not SETTINGS_FILE.exists():
         try:
             SETTINGS_FILE.write_text(json.dumps(_SEED, indent=2), encoding="utf-8")
