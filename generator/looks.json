@@ -284,7 +284,7 @@
       "text": "a plain headscarf"
     },
     "Djinni": {
-      "text": "blue skin, white eyes with no pupils, a silk turban, a heavy gold torc and earrings, a bare muscular chest",
+      "text": "blazing blue eyes, a purple turban with a blue feather held in place by a golden button, a heavy gold torc and earrings, a bare muscular chest, facial hair",
       "outfit": ""
     },
     "Efreeti": {
@@ -1466,7 +1466,8 @@
     "beholder": "beholder, a floating sphere of flesh with one huge central eye and eyestalks writhing above it, a wide toothed maw",
     "minotaur": "minotaur, a bull's head on a man's shoulders, heavy curved horns, a brass nose ring, shaggy brown fur",
     "svirfneblin": "deep gnome, small and wiry, gray stone-colored skin",
-    "genie": "genie, a powerful towering spirit of the elements, the lower body trailing away into smoke, eyes with glowing blue pupils, a silk purple turban with a blue ostrich feather, ",
+    "genie": "genie, a powerful towering spirit of the elements in the shape of a man",
+    "djinni": "djinni, a genie of the air in the shape of a tall, powerfully built man, warm brown skin",
     "dragon": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
     "drake": "a great dragon, with the head of a dragon and nothing human about it: a long scaled snout, a heavy jaw of fangs, a crest of swept-back horns, slit reptilian eyes, a thick scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
     "wyvern": "a wyvern, with the head of a wyvern and nothing human about it: a narrow scaled head, long jaws of needle teeth, slit yellow eyes, a lean scaled neck - a head study: the dragon's head fills the picture, a little of the scaled neck below it, nothing of the body or wings",
