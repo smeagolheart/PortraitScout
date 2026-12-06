@@ -9528,16 +9528,21 @@ def run_gui() -> None:
 
     def copy_lists() -> Tuple[List[Tuple[dict, List[Tuple[str, int, int, str]]]],
                               List[Tuple[str, str, str]],
+                              List[Tuple[dict, List[Tuple[str, int, int, str]]]],
                               List[Tuple[dict, List[Tuple[str, int, int, str]]]]]:
-        """(every creature the copies list covers, those done with, those still waiting on an answer).
+        """(every creature the copies list covers, those done with, those not answered, those being decloned).
 
         A creature belongs here when it has a picture and its one creature file stands in more than one place.
         It is done with once it is ticked away, or once every copy asked for has a picture of its own. A copy
-        itself never belongs: it gets a creature file of its own at export, so it stands in one place."""
+        itself never belongs: it gets a creature file of its own at export, so it stands in one place.
+
+        Asked for copies but not yet given them all faces is its own answer, and its own list: a decision made
+        does not belong among the ones still to make."""
         all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
                 if rowkey(r_) in props and not r_.get("one_spot") and len(clone_spots(r_)) > 1]
         fin: List[Tuple[str, str, str]] = []
         crowd: List[Tuple[dict, List[Tuple[str, int, int, str]]]] = []
+        doing: List[Tuple[dict, List[Tuple[str, int, int, str]]]] = []
         for t_ in all_:
             if is_ok(f"copy:{rowkey(t_[0])}"):
                 continue
@@ -9545,19 +9550,22 @@ def run_gui() -> None:
             if want_ and len(clones_for(t_[0])) >= want_:            # every copy has a picture: done with
                 fin.append((rowkey(t_[0]), str(t_[0].get("name") or ""),
                             f"{want_} copies, each with a picture of its own"))
+            elif want_:                                              # asked for, still wanting faces
+                doing.append(t_)
             else:
                 crowd.append(t_)
-        return all_, fin, crowd
+        return all_, fin, crowd, doing
 
     def copies_left() -> bool:
-        """Whether the copies list still has a row waiting on an answer."""
-        return bool(copy_lists()[2])
+        """Whether the copies list still has a row waiting on an answer, or a declone still wanting faces."""
+        _a, _f, crowd_, doing_ = copy_lists()
+        return bool(crowd_ or doing_)
 
     def build_copies(inner_: object) -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
         def redraw() -> None:
-            all_, fin, crowd = copy_lists()
+            all_, fin, crowd, doing = copy_lists()
             state["copy_done"] = fin
             if all_:
                 hd_ = tk.Frame(inner_, bg=PANEL)
@@ -9576,16 +9584,7 @@ def run_gui() -> None:
             if not all_ and state["res"] and props:
                 tk.Label(inner_, text="No creature you have chosen a picture for stands in more than one "
                                       "place.", bg=PANEL, fg="#777").pack(anchor="w", padx=14, pady=(16, 0))
-            if crowd:
-                tk.Label(inner_, text="Declone copy: one creature file standing in several places, so they "
-                                      "all wear one face",
-                         bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
-                                                                                       pady=(16, 0))
-                tk.Label(inner_, text="Not a problem: the game does this everywhere. Copies are made only where "
-                                     "you ask. Leave anyone a quest turns on at none - a script naming the "
-                                     "original will not see a copy.", bg=PANEL, fg="#777", wraplength=900,
-                         justify="left").pack(anchor="w", padx=14)
-            for r_, sp_ in sorted(crowd, key=lambda t: -len(t[1]))[:60]:
+            def one_row(r_: dict, sp_: List[Tuple[str, int, int, str]]) -> None:
                 card = tk.Frame(inner_, bg=CARD, bd=1, relief="solid")
                 card.pack(fill="x", padx=12, pady=(8, 0))
                 row_ = tk.Frame(card, bg=CARD)
@@ -9643,6 +9642,25 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
+
+            def lay(rows_: list, head_: str, note_: str = "") -> None:
+                """A headed run of rows, longest first. Nothing at all when the list is empty, so a heading
+                never stands over nothing."""
+                if not rows_:
+                    return
+                tk.Label(inner_, text=head_, bg=PANEL, fg="#555",
+                         font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14, pady=(16, 0))
+                if note_:
+                    tk.Label(inner_, text=note_, bg=PANEL, fg="#777", wraplength=900,
+                             justify="left").pack(anchor="w", padx=14)
+                for r2_, s2_ in sorted(rows_, key=lambda t: -len(t[1]))[:60]:
+                    one_row(r2_, s2_)
+
+            lay(crowd, "Declone copy: one creature file standing in several places, so they all wear one face",
+                "Not a problem: the game does this everywhere. Copies are made only where you ask. Leave "
+                "anyone a quest turns on at none - a script naming the original will not see a copy.")
+            lay(doing, "Decloning: copies asked for, still wanting faces",
+                "Press Fill in to work through them. They drop to Settled once every copy has a picture.")
         redraw()
 
     def build_fix() -> None:
