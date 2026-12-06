@@ -8619,11 +8619,35 @@ def run_gui() -> None:
         res = state["res"]
         if not res:
             return []
-        split = set((st.get("declone") or {}).get(str(res["mod"]), []))   # type: ignore[index]
         rows: List[dict] = []
         for r in res["rows"]:                                        # type: ignore[union-attr]
-            rows += r["parts"] if (r.get("parts") and rowkey(r) in split) else [r]
+            rows += r["parts"] if is_split(r) else [r]
         return rows
+
+    def split_lists() -> Tuple[set, set]:
+        """(taken apart by hand, put back by hand) for this mod."""
+        res = state["res"]
+        if not res:
+            return set(), set()
+        m_ = str(res["mod"])                                         # type: ignore[index]
+        return (set((st.get("declone") or {}).get(m_) or []), set((st.get("merged") or {}).get(m_) or []))
+
+    def is_split(r: dict) -> bool:
+        """Whether a bunch is listed one creature at a time.
+
+        A conversation shared by creatures that are not alike - Hardened Fire Troll is a troll, six dread orcs,
+        a golem, two elementals and a drider - is listed apart from the start, because one picture for the row
+        is one picture written onto every one of them. A bunch whose files are alike stays in one row, where
+        one picture is the right answer. Either way Declone and Merge still say which it is."""
+        if not r.get("parts"):
+            return False
+        on_, off_ = split_lists()
+        k = rowkey(r)
+        if k in on_:
+            return True
+        if k in off_:
+            return False
+        return cre_spread(r)[0]
 
     def clones_of(r: dict) -> Tuple[Optional[dict], int]:
         """The row a creature was merged into, and how many creatures that row stands for."""
@@ -8652,8 +8676,7 @@ def run_gui() -> None:
         if not par:
             return "", ""
         res = state["res"]
-        split = set((st.get("declone") or {}).get(str(res["mod"]), [])) if res else set()
-        if rowkey(par) in split:
+        if is_split(par):
             return "Merge", f"Put the {n} \"{par['name']}\" creatures back in one row."
         _dif, how = cre_spread(par)
         return "Declone", (f"List the {n} \"{par['name']}\" creatures one by one, so each can have a "
@@ -8665,12 +8688,21 @@ def run_gui() -> None:
         if not par or not res:
             return
         d = st.setdefault("declone", {})
+        mg = st.setdefault("merged", {})
         lst = [k for k in (d.get(str(res["mod"])) or []) if k]       # type: ignore[index]
+        kept_ = [k for k in (mg.get(str(res["mod"])) or []) if k]    # type: ignore[index]
         k = rowkey(par)
-        if k in lst:
-            lst.remove(k)
+        if is_split(par):                                            # a bunch listed apart of its own accord is
+            if k in lst:                                             # merged by saying so, not by forgetting
+                lst.remove(k)                                        # that it was ever taken apart
+            if k not in kept_:
+                kept_.append(k)
+            mg[str(res["mod"])] = kept_                              # type: ignore[index]
             status.set(f"{par['name']}: back in one row.")
         else:
+            if k in kept_:
+                kept_.remove(k)
+                mg[str(res["mod"])] = kept_                          # type: ignore[index]
             lst.append(k)
             took_ = left_ = 0
             #                          One conversation can be a mixed bunch - DGENMOND is a fire giant, two orcs
@@ -12212,7 +12244,8 @@ def run_gui() -> None:
                                   "size": st.get("portrait_size") or [169, 266], "proposals": {}, "names": {},
                                   "cres": {}, "notes": {}, "variants": {}, "crops": {},
                                   "ignored": sorted(skip),
-                                  "declone": [k for k in ((st.get("declone") or {}).get(mod_name) or []) if k]}
+                                  "declone": [k for k in ((st.get("declone") or {}).get(mod_name) or []) if k],
+                                  "merged": [k for k in ((st.get("merged") or {}).get(mod_name) or []) if k]}
         told: List[Tuple[dict, str, dict]] = []
         gone: List[str] = []
         try:
@@ -12320,6 +12353,9 @@ def run_gui() -> None:
         was = [x for x in ((st.get("declone") or {}).get(mod_name) or []) if x]   # type: ignore[union-attr]
         more = [where.get(k, k) for k in (man.get("declone") or []) if isinstance(k, str)]
         st.setdefault("declone", {})[mod_name] = list(dict.fromkeys(was + more))  # type: ignore[index]
+        was_m = [x for x in ((st.get("merged") or {}).get(mod_name) or []) if x]   # type: ignore[union-attr]
+        more_m = [where.get(k, k) for k in (man.get("merged") or []) if isinstance(k, str)]
+        st.setdefault("merged", {})[mod_name] = list(dict.fromkeys(was_m + more_m))   # type: ignore[index]
         notes = st.setdefault("portrait_notes", {}).setdefault(mod_name, {})      # type: ignore[union-attr]
         for k, note in (man.get("notes") or {}).items():
             if isinstance(note, dict):
@@ -13554,7 +13590,7 @@ def run_gui() -> None:
         handed = 0                                                   # a bunch already taken apart: every creature
         for b in bunches:                                            # of it keeps the picture the bunch had
             bk = rowkey(b)
-            if bk in props and bk in set(now_split) | woke_set:
+            if bk in props and (bk in set(now_split) | woke_set or is_split(b)):   # a bunch listed apart of
                 for p_ in b["parts"]:
                     pk_ = rowkey(p_)
                     if pk_ and pk_ not in props:
