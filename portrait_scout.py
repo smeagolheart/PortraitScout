@@ -9458,6 +9458,58 @@ def run_gui() -> None:
         root.clipboard_append(txt)
         status.set(f"Copied {txt}")
 
+    def read_box(w: object) -> str:
+        """Everything a box holds, whether it is a one-line Entry or a roomy Text."""
+        try:
+            return str(w.get("1.0", "end-1c"))                       # type: ignore[attr-defined]
+        except TypeError:
+            return str(w.get())                                      # type: ignore[attr-defined]
+
+    def copy_menu(w: object, what: str = "", say: Optional[Callable[[str], None]] = None) -> None:
+        """Right-click a box you can type in: copy the whole of it, copy what is picked out, paste, select
+        all. A plain click still puts the caret where you clicked, which is why this is not click-to-copy.
+
+        Reads the box as it stands rather than any variable behind it, so a copy after typing gives what is
+        on the screen. say reports it where the window reports things, the status bar by default."""
+        tell = say or status.set
+
+        def put(txt: str) -> None:
+            """Said without printing the whole line back: a description runs to a paragraph, where the
+            shared copier is written for a creature's name."""
+            if not txt:
+                return
+            root.clipboard_clear()
+            root.clipboard_append(txt)
+            tell(f"Copied {len(txt)} characters: {txt[:48]}" + ("..." if len(txt) > 48 else ""))
+
+        def grab() -> None:
+            try:
+                put(str(w.selection_get()))                          # type: ignore[attr-defined]
+            except (tk.TclError, AttributeError):
+                put(read_box(w))                                     # nothing picked out: the whole box
+
+        def pick_all() -> None:
+            try:
+                w.tag_add("sel", "1.0", "end-1c")                    # type: ignore[attr-defined]
+            except (AttributeError, tk.TclError):
+                w.selection_range(0, "end")                          # type: ignore[attr-defined]
+            w.focus_set()                                            # type: ignore[attr-defined]
+
+        def popup(e: object) -> None:
+            m_ = tk.Menu(root, tearoff=0)
+            if what:
+                m_.add_command(label=f"Copy the {what}", command=lambda: put(read_box(w)))
+            m_.add_command(label="Copy", command=grab)
+            m_.add_separator()
+            m_.add_command(label="Paste", command=lambda: w.event_generate("<<Paste>>"))   # type: ignore[attr-defined]
+            m_.add_command(label="Select all", command=pick_all)
+            try:
+                m_.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
+            finally:
+                m_.grab_release()
+        for ev_ in ("<Button-3>", "<Button-2>"):                     # right, and the middle button on a Mac
+            w.bind(ev_, lambda e_, f=popup: (f(e_), "break")[1])     # type: ignore[attr-defined]
+
     def settle_clash(cre: str, path: str) -> None:
         """Give every creature wanting this creature file the same picture, so nothing is written over."""
         was_ = {k_: str(props.get(k_) or "") for _n, _p, k_ in (prop_clashes().get(cre) or [])}
@@ -10554,6 +10606,10 @@ def run_gui() -> None:
             ttk.Button(nb_, text="Set it up...", command=setup_window).pack(side="right", padx=8, pady=6)
             ttk.Button(nb_, text="Hide", width=6, command=lambda: fold_gen(True)).pack(side="right", pady=6)
             state["gen_banner"] = nb_
+        def say(txt: str) -> None:
+            """To the line under the toolbar, which is built further down: looked up when something is
+            copied, not when the menu is hung on the box."""
+            gstat.set(txt)
         frm = ttk.Frame(dlg, padding=10)
         frm.pack(fill="x")
         frm.columnconfigure(1, weight=1)
@@ -10571,42 +10627,6 @@ def run_gui() -> None:
             w_.pack(in_=left_, **info_)
             w_.lift()                                                # above the frames made after it, or they
             #                                                          hide it (Tk draws a later sibling on top)
-        def entry_menu(ent: object, read: Callable[[], str], what: str,
-                       pick_all: Optional[Callable[[], object]] = None) -> None:
-            """Right-click a box you can type in: copy what is in it, or the part of it picked out, and the
-            usual paste and select. Clicking it plainly puts the caret where you clicked, as it should.
-
-            read says what the whole box holds and pick_all picks all of it, because a one-line Entry and the
-            roomy Text behind the arrow button do both differently."""
-            def put(txt: str) -> None:
-                """To the clipboard, and say so without printing the whole line back: a description runs to a
-                paragraph, where the shared copier is written for a creature's name."""
-                if not txt:
-                    return
-                root.clipboard_clear()
-                root.clipboard_append(txt)
-                gstat.set(f"Copied {len(txt)} characters: {txt[:48]}" + ("..." if len(txt) > 48 else ""))
-
-            def grab() -> None:
-                try:
-                    put(ent.selection_get())                         # type: ignore[attr-defined]
-                except (tk.TclError, AttributeError):
-                    put(read())                                      # nothing picked out: the whole box
-
-            def popup(e: object) -> None:
-                m_ = tk.Menu(dlg, tearoff=0)
-                m_.add_command(label=f"Copy the {what}", command=lambda: put(read()))
-                m_.add_command(label="Copy", command=grab)
-                m_.add_separator()
-                m_.add_command(label="Paste", command=lambda: ent.event_generate("<<Paste>>"))   # type: ignore[attr-defined]
-                m_.add_command(label="Select all", command=pick_all or (
-                    lambda: (ent.selection_range(0, "end"), ent.focus_set())))   # type: ignore[attr-defined]
-                try:
-                    m_.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
-                finally:
-                    m_.grab_release()
-            for ev_ in ("<Button-3>", "<Button-2>"):                 # right, and the middle button on a Mac
-                ent.bind(ev_, popup)                                 # type: ignore[attr-defined]
 
         dlab = ttk.Label(frm, text="Description:")
         dlab.grid(row=1, column=0, sticky="w")
@@ -10616,7 +10636,7 @@ def run_gui() -> None:
         desc_var = tk.StringVar(value=desc0)
         dent = ttk.Entry(frm, textvariable=desc_var)
         dent.grid(row=1, column=1, sticky="ew", padx=6)
-        entry_menu(dent, desc_var.get, "description")
+        copy_menu(dent, "description", say)                  # say: gstat is made further down this window
         tooltip(dlab, "Right-click the box to copy the description.")
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
@@ -10641,8 +10661,7 @@ def run_gui() -> None:
             t.pack(fill="both", expand=True, padx=8, pady=8)
             t.insert("1.0", var.get())
             t.focus_set()
-            entry_menu(t, lambda: t.get("1.0", "end-1c"), title.lower(),
-                       lambda: (t.tag_add("sel", "1.0", "end-1c"), t.focus_set()))
+            copy_menu(t, title.lower(), say)
 
             def ok(_e: object = None) -> str:
                 var.set(" ".join(t.get("1.0", "end-1c").split()))
@@ -10718,6 +10737,7 @@ def run_gui() -> None:
         seed_var = tk.StringVar(value=str(saved.get("seed") or ""))
         ttk.Label(pickrow, text="Seed:").pack(side="left", padx=(18, 4))
         seed_ent = ttk.Entry(pickrow, textvariable=seed_var, width=12)
+        copy_menu(seed_ent, "seed", say)
         seed_ent.pack(side="left")
         seed_x = ttk.Button(pickrow, text="x", width=2, command=lambda: (seed_var.set(""), keep_seed()))
         seed_x.pack(side="left", padx=(2, 0))
@@ -11113,7 +11133,7 @@ def run_gui() -> None:
                    command=lambda: big_edit(bg_var, "Background", keep_bg)).pack(side="right", padx=(4, 0))
         bg_ent = ttk.Entry(brow, textvariable=bg_var)
         bg_ent.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        entry_menu(bg_ent, bg_var.get, "background")
+        copy_menu(bg_ent, "background", say)
         fold_lbl = tk.StringVar()
 
         def fold_gen(hide: object = None) -> None:
@@ -11808,6 +11828,7 @@ def run_gui() -> None:
             tv_ = tk.StringVar(value=str(st.get("edit_last") or ""))
             en_ = ttk.Entry(f_, textvariable=tv_, width=70)
             en_.pack(fill="x", pady=(6, 8))
+            copy_menu(en_, "change")
             w_.after(60, lambda: (en_.focus_set(), en_.select_range(0, "end")))   # after Esc's own focus grab
             row_ = ttk.Frame(f_)
             row_.pack(fill="x")
@@ -12488,6 +12509,7 @@ def run_gui() -> None:
                                                                                                    columnspan=4, sticky="w")
         ptext = tk.Text(pbody, height=7, wrap="word", font=("TkDefaultFont", 9))
         ptext.grid(row=1, column=0, columnspan=3, sticky="ew")
+        copy_menu(ptext, "prompt")
         pscroll = ttk.Scrollbar(pbody, orient="vertical", command=ptext.yview)
         pscroll.grid(row=1, column=3, sticky="ns")
         ptext.config(yscrollcommand=pscroll.set)
@@ -12495,6 +12517,7 @@ def run_gui() -> None:
                                                                                             columnspan=4, sticky="w")
         ntext = tk.Text(pbody, height=3, wrap="word", font=("TkDefaultFont", 9))
         ntext.grid(row=4, column=0, columnspan=3, sticky="ew")
+        copy_menu(ntext, "negative prompt")
         nscroll = ttk.Scrollbar(pbody, orient="vertical", command=ntext.yview)
         nscroll.grid(row=4, column=3, sticky="ns")
         ntext.config(yscrollcommand=nscroll.set)
