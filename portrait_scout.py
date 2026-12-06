@@ -9465,7 +9465,7 @@ def run_gui() -> None:
         except TypeError:
             return str(w.get())                                      # type: ignore[attr-defined]
 
-    def copy_menu(w: object, what: str = "", say: Optional[Callable[[str], None]] = None) -> None:
+    def copy_menu(w: object, say: Optional[Callable[[str], None]] = None) -> None:
         """Right-click a box you can type in: copy the whole of it, copy what is picked out, paste, select
         all. A plain click still puts the caret where you clicked, which is why this is not click-to-copy.
 
@@ -9497,10 +9497,8 @@ def run_gui() -> None:
 
         def popup(e: object) -> None:
             m_ = tk.Menu(root, tearoff=0)
-            if what:
-                m_.add_command(label=f"Copy the {what}", command=lambda: put(read_box(w)))
-            m_.add_command(label="Copy", command=grab)
-            m_.add_separator()
+            m_.add_command(label="Copy", command=grab)       # what is picked out, or the whole box when
+            m_.add_separator()                               # nothing is: one entry does for both
             m_.add_command(label="Paste", command=lambda: w.event_generate("<<Paste>>"))   # type: ignore[attr-defined]
             m_.add_command(label="Select all", command=pick_all)
             try:
@@ -10636,7 +10634,7 @@ def run_gui() -> None:
         desc_var = tk.StringVar(value=desc0)
         dent = ttk.Entry(frm, textvariable=desc_var)
         dent.grid(row=1, column=1, sticky="ew", padx=6)
-        copy_menu(dent, "description", say)                  # say: gstat is made further down this window
+        copy_menu(dent, say)                                # say: gstat is made further down this window
         tooltip(dlab, "Right-click the box to copy the description.")
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
@@ -10661,7 +10659,7 @@ def run_gui() -> None:
             t.pack(fill="both", expand=True, padx=8, pady=8)
             t.insert("1.0", var.get())
             t.focus_set()
-            copy_menu(t, title.lower(), say)
+            copy_menu(t, say)
 
             def ok(_e: object = None) -> str:
                 var.set(" ".join(t.get("1.0", "end-1c").split()))
@@ -10737,7 +10735,7 @@ def run_gui() -> None:
         seed_var = tk.StringVar(value=str(saved.get("seed") or ""))
         ttk.Label(pickrow, text="Seed:").pack(side="left", padx=(18, 4))
         seed_ent = ttk.Entry(pickrow, textvariable=seed_var, width=12)
-        copy_menu(seed_ent, "seed", say)
+        copy_menu(seed_ent, say)
         seed_ent.pack(side="left")
         seed_x = ttk.Button(pickrow, text="x", width=2, command=lambda: (seed_var.set(""), keep_seed()))
         seed_x.pack(side="left", padx=(2, 0))
@@ -11133,7 +11131,7 @@ def run_gui() -> None:
                    command=lambda: big_edit(bg_var, "Background", keep_bg)).pack(side="right", padx=(4, 0))
         bg_ent = ttk.Entry(brow, textvariable=bg_var)
         bg_ent.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        copy_menu(bg_ent, "background", say)
+        copy_menu(bg_ent, say)
         fold_lbl = tk.StringVar()
 
         def fold_gen(hide: object = None) -> None:
@@ -11828,7 +11826,7 @@ def run_gui() -> None:
             tv_ = tk.StringVar(value=str(st.get("edit_last") or ""))
             en_ = ttk.Entry(f_, textvariable=tv_, width=70)
             en_.pack(fill="x", pady=(6, 8))
-            copy_menu(en_, "change")
+            copy_menu(en_)
             w_.after(60, lambda: (en_.focus_set(), en_.select_range(0, "end")))   # after Esc's own focus grab
             row_ = ttk.Frame(f_)
             row_.pack(fill="x")
@@ -12509,7 +12507,7 @@ def run_gui() -> None:
                                                                                                    columnspan=4, sticky="w")
         ptext = tk.Text(pbody, height=7, wrap="word", font=("TkDefaultFont", 9))
         ptext.grid(row=1, column=0, columnspan=3, sticky="ew")
-        copy_menu(ptext, "prompt")
+        copy_menu(ptext)
         pscroll = ttk.Scrollbar(pbody, orient="vertical", command=ptext.yview)
         pscroll.grid(row=1, column=3, sticky="ns")
         ptext.config(yscrollcommand=pscroll.set)
@@ -12517,7 +12515,7 @@ def run_gui() -> None:
                                                                                             columnspan=4, sticky="w")
         ntext = tk.Text(pbody, height=3, wrap="word", font=("TkDefaultFont", 9))
         ntext.grid(row=4, column=0, columnspan=3, sticky="ew")
-        copy_menu(ntext, "negative prompt")
+        copy_menu(ntext)
         nscroll = ttk.Scrollbar(pbody, orient="vertical", command=ntext.yview)
         nscroll.grid(row=4, column=3, sticky="ns")
         ntext.config(yscrollcommand=nscroll.set)

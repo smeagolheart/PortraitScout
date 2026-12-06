@@ -172,14 +172,14 @@
     },
     "Cleric": {
       "who": "cleric",
-      "outfit": "Vestments",
+      "outfit": "intrictate symbols",
       "also": [
         "priest"
       ]
     },
     "Mage": {
       "who": "mage",
-      "outfit": "Robes with a high medici collar",
+      "outfit": "medieval robes with a high medici collar",
       "also": [
         "wizard",
         "sorcerer"
@@ -262,7 +262,7 @@
     },
     "Robes": "a high-collared {color} robe{trim}",
     "Vestments": "armor with {color} vestments{trim}",
-    "Leather": "a fitted jerkin of supple {color} leather, laced at the front",
+    "Leather": "a fitted rags of supple {color} leather",
     "Padded armor": "a worn {color} padded gambeson",
     "Mail": "a mail shirt under a {color} tabard",
     "Plate armor": "plate armor over a {color} surcoat"
@@ -414,15 +414,15 @@
       "outfit": ""
     },
     "Barbarian": {
-      "text": "dressed in heavy furs and hide, a thick fur mantle over the shoulders, a wind-burned weathered face, skin wrinkles, leathery skin, long bushy full beard",
+      "text": "male with long full beard, very wrinkled leathery skin, beard goes halfway down his chest, a large swollen nose, wild long dark brown hair, wrinkled skin, wearing brown padded fur hide rags robes, a thick fur mantle over the shoulders",
       "outfit": ""
     },
     "Barbarian Shaman": {
-      "text": "a northern tribal shaman in heavy furs and hide, a thick fur mantle over the shoulders, bone and feather charms hung at the throat, faded tribal paint across the face, a wind-burned weathered face",
+      "text": "male with long full beard, very wrinkled leathery skin, bone and feather charms hung at the throat, faded tribal paint across the face, beard goes halfway down his chest, a large swollen nose, wild long dark brown hair, wrinkled skin, wearing brown padded fur hide rags robes, a thick fur mantle over the shoulders",
       "outfit": ""
     },
     "Thief": {
-      "text": "a deep hood pulled up over the head"
+      "text": "a medieval leather hood of coarse drawn up over the head, hood has no drawstring"
     },
     "Harlot Woman": {
       "text": "her hair pulled up into a high ponytail, a medieval off-the-shoulder linen chemise with a front-laced bodice over it, the shoulders bare",
@@ -1447,7 +1447,8 @@
   "race_terms_female": {
     "_about": "Used instead of race_terms for a woman of these races. Flux paints any woman as a slim pretty human unless told plainly otherwise, so a dwarf or gnome woman came out as a human girl with braids (braids made it worse). Saying her age and that she is homely rather than pretty is what moves it.",
     "dwarf": "dwarf, a stout, broad-shouldered dwarf woman in her fifties, homely and rugged rather than pretty: a thick neck, a heavy brow",
-    "duergar": "duergar, a gray dwarf woman from the deep underdark, stout and broad-shouldered, grim and homely rather than pretty: dark charcoal-gray skin with a faint purple sheen, a broad heavy face, deep-set pale eyes under a heavy brow, a big broad nose, stark white hair pulled back tight",
+    "duergar": "a gray dwarf woman, ashen gray skin, a broad heavy face under a heavy brow, stark white hair pulled back tight, deep-set black eyes used to the dark",
+    "dwarf underdark": "a gray dwarf woman, ashen gray skin, a broad heavy face under a heavy brow, stark white hair pulled back tight, deep-set black eyes used to the dark",
     "gnome": "gnome, a grown-up gnome woman, homely and quirky rather than pretty"
   },
   "race_terms": {
@@ -1476,7 +1477,7 @@
     "half dragon": "half-dragon, a towering humanoid: scaled hide, a heavy dragon's brow, a jutting fanged jaw, slit eyes",
     "elemental": "an elemental, a being made of its element and nothing else, with no face of flesh - the shape of a head and shoulders formed out of the element itself, burning eyes",
     "giant": "a giant, a huge brutish humanoid: a massive coarse-featured face, a heavy jaw and brow, small deep-set eyes, a thick neck and enormous shoulders",
-    "dwarf underdark": "duergar, a gray dwarf of the Underdark: ashen gray skin, a bald head or a thin colorless beard, deep-set black eyes used to the dark",
+    "dwarf underdark": "a gray dwarf, ashen gray skin, a broad hard grim face under a heavy brow, short white hair, a long white bushy beard, deep-set black eyes used to the dark",
     "statue": "a carved stone statue come to life, not a person: gray weathered stone, chisel marks, blank carved eyes, lichen and chips along the edges",
     "cat": "a cat, an ordinary domestic cat",
     "dog": "a dog",
@@ -1503,7 +1504,7 @@
     "myconid": "a myconid, a walking mushroom: a broad fungal cap for a head, no eyes to speak of, a pale knobbed stalk of a body",
     "gibberling": "gibberling, a small hunched shrieking creature, a mouth too wide, matted fur, wild eyes",
     "kuo-toa": "kuo-toa, a fish-headed humanoid, bulging silver eyes on the sides of the head, scaled gray skin, a lipless mouth of needle teeth",
-    "yuanti": "yuan-ti, a serpent-headed humanoid, green and gold scales, slit yellow eyes, a forked tongue",
+    "yuanti": "yuan-ti, a serpent-headed humanoid, green and gold scales, slit reptilian green eyes, a forked tongue",
     "solar": "solar, a towering winged celestial, burning golden eyes, skin like polished bronze, great white wings",
     "planatar": "planetar, a tall winged celestial with smooth green-white skin, a bald head, white feathered wings, pupilless eyes",
     "ogrillon": "ogrillon, a half-ogre brute, coarse gray-brown skin, a heavy misshapen jaw, small eyes",
@@ -1521,7 +1522,7 @@
     "skeleton": "skeleton, a bare skull and bones, empty eye sockets, no flesh at all",
     "lich": "lich, a skull face with shrivelled gray skin drawn tight over it",
     "mummy": "mummy, dried blackened skin wrapped in filthy bandages, sunken sockets",
-    "orc": "orc, green skin, two prominent tusks growing up from the lower jaw inside the mouth, in place of the lower canine teeth, resting over the upper lip",
+    "orc": "orc, green skin, two prominent tusks growing up from the lower jaw inside the mouth, in place of the lower canine teeth, resting over the upper lip, dark red eye color",
     "goblin": "goblin, a small scrawny goblin: a wide mouth of small sharp teeth",
     "hobgoblin": "hobgoblin, a powerful goblinoid, huge round shark eyes, large pointed ears and small yellowed fangs",
     "xvart": "xvart, a small, wiry goblin-like humanoid, not a kobold and not a lizard: bright blue skin, a bald domed blue head with a ring of dark hair around the back and sides, large pointed ears, bright orange eyes, a wide mouth of small sharp teeth",
@@ -1532,7 +1533,7 @@
     "lizard man": "lizard man, green scaled head, a blunt snout, slit yellow eyes, a crest of spines",
     "sahuagin": "shark-headed man, gray-green hide, round black eyes, gill slits, needle teeth, a spined crest, bare scaled shoulders",
     "githyanki": "githyanki, a gaunt alien warrior with jaundiced, leathery yellow skin: a hard, fierce, hollow-cheeked face with high sharp cheekbones, a flat slitted nose, deep-set fierce black eyes, small dark speckles scattered across the cheeks and brow, long swept-back pointed ears, a stiff black topknot on a close-shorn head",
-    "duergar": "duergar, a gray dwarf from the deep underdark, short, stout and heavy-boned: dark charcoal-gray skin with a faint purple sheen, a broad, hard, grim face, deep-set pale eyes under a heavy brow, a big broad nose, a bald head",
+    "duergar": "a gray dwarf, ashen gray skin, a broad hard grim face under a heavy brow, short white hair, a long white bushy beard, deep-set black eyes used to the dark",
     "tiefling": "human, two small curved horns rising from the brow",
     "drow": "drow, elf with smooth black skin with a light blue sheen, long pointed ears, shoulder length stark white hair",
     "aasimar": "angelic human, fair luminous skin, pale golden eyes, a faint halo of light",
