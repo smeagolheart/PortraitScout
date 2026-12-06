@@ -4648,6 +4648,8 @@ def run_gui() -> None:
                     command=lambda: show_view()).pack(side="left")
     ttk.Radiobutton(btns, text="Proposals", value="export", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
+    ttk.Radiobutton(btns, text="Problems", value="fix", variable=view_var, style="View.Toolbutton",
+                    command=lambda: show_view()).pack(side="left", padx=(2, 0))
     search_var = tk.StringVar(value="")
     ttk.Label(btns, text="Search:").pack(side="left", padx=(22, 4))
     search_entry = ttk.Entry(btns, textvariable=search_var, width=24)
@@ -4671,6 +4673,7 @@ def run_gui() -> None:
     tab_table, tab_gal = ttk.Frame(content), ttk.Frame(content)
     tab_gen, tab_exp = ttk.Frame(content), ttk.Frame(content)
     tab_pool = ttk.Frame(content)                                    # pictures made and not used
+    tab_fix = ttk.Frame(content)                                     # what stands between these and an export
     tab_auto = ttk.Frame(content)                                    # a batch for every creature listed
 
     cols = [k for k, _ in COLUMNS]
@@ -5599,7 +5602,7 @@ def run_gui() -> None:
     pool_wheel(pool_canvas)
 
     def show_view() -> None:
-        for t in (tab_table, tab_gal, tab_gen, tab_exp, tab_pool, tab_auto):
+        for t in (tab_table, tab_gal, tab_gen, tab_exp, tab_pool, tab_auto, tab_fix):
             t.pack_forget()
         if view_var.get() in ("gallery", "table", "export", "auto"):        # the filters: what is listed in these three
             fbar.pack(fill="x", before=content)
@@ -5614,6 +5617,10 @@ def run_gui() -> None:
         if view_var.get() == "auto":
             tab_auto.pack(fill="both", expand=True)                  # the gallery opens on the batch: two pictures
             build_auto()                                             # a creature, pick one; Plain gallery for the cards
+            return
+        if view_var.get() == "fix":
+            tab_fix.pack(fill="both", expand=True)
+            build_fix()
             return
         if view_var.get() == "pool":
             tab_pool.pack(fill="both", expand=True)
@@ -9146,11 +9153,12 @@ def run_gui() -> None:
         elif not many_ and copies_btn.winfo_ismapped():
             copies_btn.pack_forget()
         if many_:
-            copies_btn.config(text=f"Declone copy... ({many_})")
+            copies_btn.config(text=f"Declone copy ({many_})", width=max(18, len(str(many_)) + 16))
         if tot:
-            lost_btn.config(text=f"Problems: {tot}...", bg="#b5452f", activebackground="#8f3524")
+            lost_btn.config(text=f"Problems: {tot}", bg="#b5452f", activebackground="#8f3524",
+                            width=max(13, len(f"Problems: {tot}") + 1))
         else:
-            lost_btn.config(text="No problems", bg="#2e9e4f", activebackground="#25803f")
+            lost_btn.config(text="No problems", bg="#2e9e4f", activebackground="#25803f", width=13)
 
     def fix_lost() -> None:
         """Point the proposals that lost their picture at another crop of the same one, where there is one."""
@@ -9342,25 +9350,13 @@ def run_gui() -> None:
         status.set(f"{cre} settled: every creature wanting it now shows {Path(path).name}")
 
     def show_copies() -> None:
+        view_var.set("fix")
+        show_view()
+
+    def build_copies(inner_: object) -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
-        win = tk.Toplevel(root)
-        win.title("Declone by copying")
-        win.transient(root)
-        body = tk.Frame(win, bg=PANEL)
-        body.pack(fill="both", expand=True)
-        can = tk.Canvas(body, bg=PANEL, highlightthickness=0, width=980, height=560)
-        bar_ = ttk.Scrollbar(body, orient="vertical", command=can.yview)
-        inner_ = tk.Frame(can, bg=PANEL)
-        inner_.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
-        can.create_window((0, 0), window=inner_, anchor="nw")
-        can.configure(yscrollcommand=bar_.set)
-        can.pack(side="left", fill="both", expand=True)
-        bar_.pack(side="right", fill="y")
-
         def redraw() -> None:
-            for w_ in inner_.winfo_children():
-                w_.destroy()
             crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
                      if rowkey(r_) in props and len(clone_spots(r_)) > 1]
             if crowd:
@@ -9389,13 +9385,14 @@ def run_gui() -> None:
                                     + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
                                        if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                again = lambda: (state.get("fix_redraw") or (lambda: None))()   # noqa: E731
                 all_b = ttk.Button(row_, text="All", width=4,
-                                   command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), redraw()))
+                                   command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), again()))
                 all_b.pack(side="right", padx=(6, 0))
                 tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
                                "first, which keeps the one the game has.")
                 none_b = ttk.Button(row_, text="None", width=5,
-                                    command=lambda rr=r_: (set_clones(rr, 0), redraw()))
+                                    command=lambda rr=r_: (set_clones(rr, 0), again()))
                 none_b.pack(side="right", padx=(6, 0))
                 tooltip(none_b, "Leave this creature as the game has it.")
                 sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
@@ -9405,31 +9402,27 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
-            if not crowd:
-                tk.Label(inner_, text="Nothing here: no creature you have chosen a picture for stands in more "
-                                      "than one place.", bg=PANEL, fg="#555").pack(anchor="w", padx=14, pady=20)
         redraw()
-        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
-        win.bind("<Escape>", lambda e: win.destroy())
 
-    def show_problems() -> None:
-        """Everything standing between the proposals and a clean export, one card each, with the fix to click.
-        A warning at export time came too late to act on and said nothing you could point at."""
-        win = tk.Toplevel(root)
-        win.title("Problems")
-        win.transient(root)
-        body = tk.Frame(win, bg=PANEL)
-        body.pack(fill="both", expand=True)
-        can = tk.Canvas(body, bg=PANEL, highlightthickness=0, width=980, height=560)
-        bar_ = ttk.Scrollbar(body, orient="vertical", command=can.yview)
+    show_ok = tk.BooleanVar(value=False)
+
+    def build_fix() -> None:
+        """The Problems tab: everything standing between the proposals and a clean export, one card each with
+        the fix to click, and under it the creatures a copy would give a face of their own. A warning at export
+        time came too late to act on and said nothing you could point at."""
+        for w0_ in tab_fix.winfo_children():
+            w0_.destroy()
+        can = tk.Canvas(tab_fix, bg=PANEL, highlightthickness=0)
+        bar_ = ttk.Scrollbar(tab_fix, orient="vertical", command=can.yview)
         inner = tk.Frame(can, bg=PANEL)
         inner.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
         can.create_window((0, 0), window=inner, anchor="nw")
         can.configure(yscrollcommand=bar_.set)
         can.pack(side="left", fill="both", expand=True)
         bar_.pack(side="right", fill="y")
-
-        show_ok = tk.BooleanVar(value=False)
+        for ev_ in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # the wheel over the cards
+            can.bind(ev_, lambda e, c=can: c.yview_scroll(
+                int(-getattr(e, "delta", 0) / 120) or (1 if getattr(e, "num", 0) == 5 else -1), "units"))
 
         def redraw() -> None:
             for w_ in inner.winfo_children():
@@ -9602,10 +9595,15 @@ def run_gui() -> None:
                              bg=CARD, fg="#888").pack(side="right")
                 tick(row_, f"lost:{k_}", "lost")
             update_prop_label()
-
+            build_copies(inner)                                      # the copies list lives here too: it is the
+            #                                                          same question - which creatures should not
+            #                                                          be sharing a face
         redraw()
-        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
-        win.bind("<Escape>", lambda e: win.destroy())
+        state["fix_redraw"] = redraw
+
+    def show_problems() -> None:
+        view_var.set("fix")
+        show_view()
 
     def update_prop_label() -> None:
         res = state["res"]
@@ -9614,6 +9612,12 @@ def run_gui() -> None:
         prop_where.set(f"kept for \"{res['mod']}\", and remembered between sessions" if res else "")   # type: ignore[index]
         if view_var.get() == "export":
             fill_export()
+        if view_var.get() == "fix" and not state.get("fix_busy"):    # the Problems tab is a view of the
+            state["fix_busy"] = True                                 # proposals, so it follows them
+            try:
+                (state.get("fix_redraw") or (lambda: None))()
+            finally:
+                state["fix_busy"] = False
 
     def persist_props() -> None:
         state["worn_cache"] = {}                                     # who wears what has just changed
