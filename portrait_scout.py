@@ -9451,6 +9451,9 @@ def run_gui() -> None:
                                        if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
                 again = lambda: (state.get("fix_redraw") or (lambda: None))()   # noqa: E731
+                pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
+                pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
+                tooltip(pk_, "Show the picture proposed for this creature.")
                 all_b = ttk.Button(row_, text="All", width=4,
                                    command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), again()))
                 all_b.pack(side="right", padx=(6, 0))
@@ -9467,9 +9470,6 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
-                pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
-                pk_.pack(side="right", padx=(10, 0))
-                tooltip(pk_, "Show the picture proposed for this creature.")
                 vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))
                 ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
                                      activebackground=CARD, selectcolor=CARD,
