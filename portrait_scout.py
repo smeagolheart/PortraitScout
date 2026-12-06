@@ -9191,21 +9191,31 @@ def run_gui() -> None:
             d_.pop(rowkey(r), None)
         save_settings(st)
 
+    def clone_key(r: dict, area: str, x: int, y: int) -> str:
+        """What a copy's own picture is filed under: the creature, and where it stands."""
+        return f"{rowkey(r)}@{str(area).upper()}:{int(x)},{int(y)}"
+
+    def clone_pic(r: dict, area: str, x: int, y: int) -> str:
+        res = state["res"]
+        if not res:
+            return ""
+        return str(((st.get("clone_pics") or {}).get(str(res["mod"])) or {}).get(clone_key(r, area, x, y)) or "")   # type: ignore[index]
+
     def clones_for(r: dict) -> List[Tuple[str, int, int, str]]:
         """(area, x, y, picture) for each copy to make. The first place keeps the creature file the game already
-        has; every other place gets a copy, and the pictures come from the candidates generated for this
-        creature that were not the one chosen - the face bank gives each of them a face of its own."""
+        has; every other place can have one of its own. A copy with no picture chosen for it yet is left out -
+        the spare candidates from the first creature are the ones that were turned down, and a crowd made of
+        turned-down pictures is worse than a crowd with one face."""
         n_, spots_ = clones_wanted(r), clone_spots(r)
         if n_ < 1 or len(spots_) < 2:
             return []
-        chosen = os.path.normcase(str(props.get(rowkey(r)) or ""))
-        spare = [p for p in ((auto_store().get(rowkey(r)) or {}).get("paths") or [])
-                 if p and os.path.isfile(p) and os.path.normcase(p) != chosen]
         out_: List[Tuple[str, int, int, str]] = []
         for i_, (a_, x_, y_, _nm) in enumerate(spots_[1:]):
-            if i_ >= n_ or i_ >= len(spare):
+            if i_ >= n_:
                 break
-            out_.append((a_, int(x_), int(y_), spare[i_]))
+            pic_ = clone_pic(r, a_, x_, y_)
+            if pic_ and os.path.isfile(pic_):
+                out_.append((a_, int(x_), int(y_), pic_))
         return out_
 
     def prop_mixed() -> List[Tuple[dict, str]]:
@@ -9360,18 +9370,19 @@ def run_gui() -> None:
                 nl_.pack(side="left")
                 nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
                 most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
-                spare_ = len([q for q in ((auto_store().get(rowkey(r_)) or {}).get("paths") or [])
-                              if q and os.path.isfile(q)]) - 1
+                got_ = len(clones_for(r_))
                 tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
-                                    f"{int(r_.get('lines') or 0)} lines of dialogue; {max(0, spare_)} spare "
-                                    "picture(s) made for it", bg=CARD, fg="#666").pack(side="left")
+                                    f"{int(r_.get('lines') or 0)} lines of dialogue"
+                                    + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
+                                       if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
                 sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
                                      command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
                 sp_box.pack(side="right")
                 tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
-                tooltip(sp_box, "How many of its places get a creature file of their own, each with one of the "
-                                "spare pictures. 0 leaves the game as it is. They are made at export.")
+                tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
+                                "it is. Each copy starts with no picture and is left out of the export until "
+                                "one is chosen for it, so nothing is settled with a picture you turned down.")
             fixable = sum(1 for v in lost.values() if v)
             if fixable > 1:
                 hdr = tk.Frame(inner, bg=PANEL)
