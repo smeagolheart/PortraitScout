@@ -2030,8 +2030,27 @@ def area_names(game: "Game", text: Optional[Callable[[int], str]]) -> Dict[str, 
     return out
 
 
+def _are_spots(b: bytes) -> List[Tuple[int, int, str, str]]:
+    """Every actor an area places: (x, y, the name the map gives it, creature file). Two actors of one creature
+    file standing in one area are two individuals wearing one face, which is what a copy of the file mends."""
+    if b[:8] != b"AREAV1.0" or len(b) < 0x5C:
+        return []
+    off, cnt = struct.unpack_from("<I", b, 0x54)[0], struct.unpack_from("<H", b, 0x58)[0]
+    out = []
+    for k in range(cnt):
+        o = off + 0x110 * k
+        if o + 0x110 > len(b):
+            break
+        x, y = struct.unpack_from("<HH", b, o + 0x20)
+        cre = _r8(b, o + 0x80).upper()
+        if cre:
+            out.append((x, y, b[o:o + 32].split(b"\0")[0].decode("latin-1").strip(), cre))
+    return out
+
+
 def area_index(game: Optional["Game"], wanted: Set[str], progress: Progress = lambda s: None,
-               extra_are: Iterable[str] = ()) -> Dict[str, Dict[str, str]]:
+               extra_are: Iterable[str] = (),
+               spots: Optional[Dict[str, List[Tuple[str, int, int, str]]]] = None) -> Dict[str, Dict[str, str]]:
     """Where creatures appear: {CRE: {AREA: how}}. how = placed (the area file puts it there), spawn point, or
     script (the area's own script creates it). Creatures made by dialogs, cutscenes or other scripts are not found."""
     found: Dict[str, Dict[str, str]] = defaultdict(dict)
@@ -2051,9 +2070,14 @@ def area_index(game: Optional["Game"], wanted: Set[str], progress: Progress = la
             if i % 250 == 0:
                 progress(f"Looking up where creatures appear: area {i + 1:,} of {len(names):,}...")
             try:
-                placed, spawned, script = _are_creatures(game.get(an, T_ARE) or b"")
+                raw_ = game.get(an, T_ARE) or b""
+                placed, spawned, script = _are_creatures(raw_)
             except (OSError, struct.error):
                 continue
+            if spots is not None:
+                for x_, y_, nm_, c_ in _are_spots(raw_):
+                    if c_ in wanted:
+                        spots.setdefault(c_, []).append((an, x_, y_, nm_))
             for c in placed:
                 note(c, an, "placed")
             for c in spawned:
@@ -2073,10 +2097,15 @@ def area_index(game: Optional["Game"], wanted: Set[str], progress: Progress = la
                     note(c, an, "script")
     for pth in extra_are:                                            # area files a mod ships (it may not be installed)
         try:
-            placed, spawned, _script = _are_creatures(open(pth, "rb").read())
+            raw_ = open(pth, "rb").read()
+            placed, spawned, _script = _are_creatures(raw_)
         except (OSError, struct.error):
             continue
         an = Path(pth).stem.upper()
+        if spots is not None:
+            for x_, y_, nm_, c_ in _are_spots(raw_):
+                if c_ in wanted:
+                    spots.setdefault(c_, []).append((an, x_, y_, nm_))
         for c in placed:
             note(c, an, "placed")
         for c in spawned:
@@ -2093,8 +2122,9 @@ def add_areas(rows: List[dict], game: Optional["Game"], text: Optional[Callable[
         for root_, dirs, fns in os.walk(mod_dir):
             dirs[:] = [d for d in dirs if d.lower() not in ("tutu", "bgt", "backup")]
             extra += [os.path.join(root_, f) for f in fns if f.lower().endswith(".are")]
+    spots: Dict[str, List[Tuple[str, int, int, str]]] = {}
     try:
-        idx = area_index(game, wanted, progress, extra)
+        idx = area_index(game, wanted, progress, extra, spots)
         names = area_names(game, text) if game else {}
     except Exception:  # noqa: BLE001 - the area list is an extra; never lose the analysis over it
         idx, names = {}, {}
@@ -2105,6 +2135,8 @@ def add_areas(rows: List[dict], game: Optional["Game"], text: Optional[Callable[
                 if a not in best or how == "placed":
                     best[a] = how
         r["areas"] = [(a, names.get(a, ""), best[a]) for a in sorted(best)]
+        r["spots"] = {c.upper(): sorted(spots.get(c.upper()) or []) for c in r.get("cre_list", [])
+                      if len(spots.get(c.upper()) or []) > 1}      # where each of its files stands, when twice
         shown = [a + (f" {nm}" if nm else "") for a, nm, _h in r["areas"]]
         r["area"] = ", ".join(shown[:3]) + (f" +{len(shown) - 3} more" if len(shown) > 3 else "")
         if r["areas"]:
@@ -2335,6 +2367,41 @@ _TP2_FUNC = """ALWAYS
       END
     END
   END
+
+  // Copies one creature file so that several of it standing in one place need not wear one face. The copy is
+  // the creature exactly as it was, with a portrait of its own; the actor standing at x,y in that area is
+  // pointed at the copy. Nothing else in the game knows the copy exists, so a script naming the original will
+  // not see it - which is why this is only ever done to the crowd, never to anyone a quest turns on.
+  DEFINE_ACTION_FUNCTION ps_clone INT_VAR x = 0 y = 0 num = 0 ship = 1
+                                  STR_VAR cre = ~~ area = ~~ bmp = ~~ set = ~~ pre = ~S9~ BEGIN
+    ACTION_IF FILE_EXISTS_IN_GAME ~%cre%.cre~ AND FILE_EXISTS_IN_GAME ~%area%.are~ BEGIN
+      OUTER_SET ps_n = num                                   // the name this mod wants, and if the game or
+      OUTER_SPRINT ps_new ~%pre%%ps_n%~                      // another mod has it already, the next one along
+      OUTER_WHILE (FILE_EXISTS_IN_GAME ~%ps_new%.cre~) AND (ps_n < num + 5000) BEGIN
+        OUTER_SET ps_n += 1
+        OUTER_SPRINT ps_new ~%pre%%ps_n%~
+      END
+      ACTION_IF ship BEGIN
+        COPY ~%MOD_FOLDER%/portraits/%set%/%bmp%.bmp~ ~override/%ps_new%.bmp~
+      END
+      COPY_EXISTING ~%cre%.cre~ ~override/%ps_new%.cre~
+        WRITE_ASCIIE 0x34 ~%ps_new%~ #8
+        WRITE_ASCIIE 0x3c ~%ps_new%~ #8
+      BUT_ONLY
+      COPY_EXISTING ~%area%.are~ ~override~                  // and the one actor standing there points at it
+        READ_LONG 0x54 ps_off
+        READ_SHORT 0x58 ps_cnt
+        FOR (i = 0; i < ps_cnt; i += 1) BEGIN
+          READ_SHORT (ps_off + 0x110 * i + 0x20) ps_x
+          READ_SHORT (ps_off + 0x110 * i + 0x22) ps_y
+          READ_ASCII (ps_off + 0x110 * i + 0x80) ps_who (8) NULL
+          PATCH_IF (ps_x = x) AND (ps_y = y) AND (~%ps_who%~ STRING_EQUAL_CASE ~%cre%~) BEGIN
+            WRITE_ASCIIE (ps_off + 0x110 * i + 0x80) ~%ps_new%~ #8
+          END
+        END
+      BUT_ONLY
+    END
+  END
 END
 """
 
@@ -2378,6 +2445,7 @@ def write_mod_tp2(folder: str) -> int:
         title, comp, rows = _read_set(listp)
         if rows and comp >= 0:
             sets.append((comp, listp.parent.name, title, rows))
+    clones = {d.name: _read_clones(d / "clones.txt") for d in (root / "portraits").glob("*") if d.is_dir()}
     sets.sort()
     q = lambda x: x.replace("~", "'")  # noqa: E731
     out = [f"{MOD_MARK} - rewritten on every export. To change what is installed, edit",
@@ -2395,6 +2463,11 @@ def write_mod_tp2(folder: str) -> int:
                 out.append(f"  LAF ps_portrait INT_VAR replace = {replace} ship = {0 if ship == '0' else 1} "
                            f"STR_VAR cre = ~{cre}~ bmp = ~{bmp}~ set = ~{sdir}~ END"
                            + (f"   // {q(name)}" + (" (inherited)" if ship == "0" else "") if name else ""))
+            pre_, cl_ = clones.get(sdir) or ("S9", [])
+            for cre, area, x_, y_, nm_, who_, num_ in cl_:
+                out.append(f"  LAF ps_clone INT_VAR x = {x_} y = {y_} num = {num_} ship = {1 if replace else 1} "
+                           f"STR_VAR cre = ~{cre}~ area = ~{area}~ bmp = ~{nm_}~ set = ~{sdir}~ pre = ~{pre_}~ END"
+                           + (f"   // a copy of {cre} standing in {area}" + (f", {q(who_)}" if who_ else "")))
             out.append("")
     (root / f"setup-{root.name}.tp2").write_text("\n".join(out), encoding="utf-8", newline="\n")
     old = root / (root.name + ".tp2")                                # earlier exports used this name
@@ -2466,6 +2539,23 @@ def _safe_name(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_#!-]+", "_", s).strip("_") or "set"
 
 
+def _read_clones(p_: Path) -> Tuple[str, List[List[str]]]:
+    """(prefix, rows) from a set's clones.txt: creature file, area, x, y, the copy's name, creature, number."""
+    pre, rows = "S9", []
+    try:
+        text = p_.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return pre, rows
+    for ln in text.splitlines():
+        if ln.startswith("# prefix:"):
+            pre = ln[9:].strip() or pre
+        elif ln.strip() and not ln.startswith("#"):
+            f = ln.split("\t")
+            if len(f) >= 7 and all(x.strip() for x in f[:7]):
+                rows.append([x.strip() for x in f[:7]])
+    return pre, rows
+
+
 def _read_set(listp: Path) -> Tuple[str, int, List[List[str]]]:
     title, comp, rows = listp.parent.name, -1, []
     try:
@@ -2528,7 +2618,7 @@ document.addEventListener('keydown',e=>{{if(e.key==='Escape')document.querySelec
 
 
 def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optional[Callable] = None,
-               game_dir: str = "") -> dict:
+               game_dir: str = "", prefix: str = "S9") -> dict:
     """Write the proposed portraits as a ready-to-install WeiDU mod: the pictures, the installer, a readme and the
     list. Exporting another set into the same folder adds it as another choice in the installer.
     entries: dicts with name, cres, image and areas. Like the HPS portraits mod, each picture is named after its
@@ -2577,6 +2667,32 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
         files.add(bmp)
         for c in cres:
             rows.append([c, bmp, e["name"], str(e.get("areas", "")), "1"])
+    cl_rows: List[List[str]] = []                                    # copies of a creature file that stands in
+    pre_ = (re.sub(r"[^A-Za-z0-9]", "", prefix) or "S9").upper()[:4]   # several places, each with a face of its own
+    for e in entries:                                                # the name is the prefix and a running number,
+        cres = [c.upper() for c in e.get("cres", []) if c and len(c) <= 8]   # settled here so a reinstall is
+        for ar_, x_, y_, img_ in sorted(e.get("clones") or []):      # the same every time
+            if not cres or not img_:
+                continue
+            nm_ = f"{pre_}{len(cl_rows) + 1}"
+            try:
+                if convert:
+                    convert(img_, str(sdir / (nm_.lower() + ".bmp")), e.get("box")) if e.get("box") \
+                        else convert(img_, str(sdir / (nm_.lower() + ".bmp")))
+                else:
+                    shutil.copyfile(img_, sdir / (nm_.lower() + ".bmp"))
+            except Exception as ex:  # noqa: BLE001
+                skipped.append(f"{e['name']}: a copy for {ar_} could not be made ({ex})")
+                continue
+            files.add(nm_)
+            cl_rows.append([cres[0], str(ar_).upper(), str(int(x_)), str(int(y_)), nm_, str(e["name"]),
+                            str(len(cl_rows) + 1)])
+    (sdir / "clones.txt").write_text("\n".join(
+        [f"# prefix: {pre_}",
+         "# a copy of one creature file, so several of it standing in one place need not wear one face",
+         "# creature file<TAB>area<TAB>x<TAB>y<TAB>the copy's name<TAB>creature<TAB>number"]
+        + ["\t".join(r) for r in cl_rows]) + "\n", encoding="utf-8") if cl_rows or (sdir / "clones.txt").is_file() \
+        else None
     for old in sdir.glob("*.bmp"):                                   # pictures of an earlier export, no longer proposed
         if old.stem.upper() not in files:
             try:
@@ -2596,7 +2712,7 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
         except OSError:
             src_exe = ""
     return {"portraits": len({r[1].upper() for r in rows}), "carried": len(files),
-            "creatures": len(rows), "skipped": skipped, "sets": nsets,
+            "creatures": len(rows), "skipped": skipped, "sets": nsets, "clones": len(cl_rows),
             "tp2": str(root / f"setup-{root.name}.tp2"), "component": comp, "exe": str(exe) if exe.is_file() else ""}
 
 
@@ -9039,6 +9155,59 @@ def run_gui() -> None:
         looks = {look_for(rows_[k_], cre) for _n, _p, k_ in who if k_ in rows_}
         return len(looks) < 2
 
+    def clone_prefix() -> str:
+        """What a copied creature file is called: the user's own prefix and a marker for this mod, up to eight
+        characters in all once the number is on the end."""
+        res = state["res"]
+        pre = re.sub(r"[^A-Za-z0-9]", "", str(st.get("clone_prefix") or "S9")).upper()[:4]
+        if len(pre) < 4 and res:                                     # iwd1_eet -> S9I1, iwd2_eet -> S9I2
+            m_ = re.search(r"([A-Za-z])[A-Za-z_]*?(\d)", str(res["mod"]))   # type: ignore[index]
+            if m_:
+                pre = (pre + m_.group(1) + m_.group(2)).upper()[:4]
+        return pre or "S9"
+
+    def clone_spots(r: dict) -> List[Tuple[str, int, int, str]]:
+        """Where this row's creature file stands, when it stands more than once. Only a row that is one creature
+        file can be copied - a row standing for several is Declone's business, not this."""
+        cl_ = [str(c).upper() for c in (r.get("cre_list") or [])]
+        if len(cl_) != 1:
+            return []
+        return list((r.get("spots") or {}).get(cl_[0]) or [])
+
+    def clones_wanted(r: dict) -> int:
+        res = state["res"]
+        if not res:
+            return 0
+        return int(((st.get("clones") or {}).get(str(res["mod"])) or {}).get(rowkey(r)) or 0)   # type: ignore[index]
+
+    def set_clones(r: dict, n: int) -> None:
+        res = state["res"]
+        if not res:
+            return
+        d_ = st.setdefault("clones", {}).setdefault(str(res["mod"]), {})   # type: ignore[index]
+        if n > 0:
+            d_[rowkey(r)] = int(n)
+        else:
+            d_.pop(rowkey(r), None)
+        save_settings(st)
+
+    def clones_for(r: dict) -> List[Tuple[str, int, int, str]]:
+        """(area, x, y, picture) for each copy to make. The first place keeps the creature file the game already
+        has; every other place gets a copy, and the pictures come from the candidates generated for this
+        creature that were not the one chosen - the face bank gives each of them a face of its own."""
+        n_, spots_ = clones_wanted(r), clone_spots(r)
+        if n_ < 1 or len(spots_) < 2:
+            return []
+        chosen = os.path.normcase(str(props.get(rowkey(r)) or ""))
+        spare = [p for p in ((auto_store().get(rowkey(r)) or {}).get("paths") or [])
+                 if p and os.path.isfile(p) and os.path.normcase(p) != chosen]
+        out_: List[Tuple[str, int, int, str]] = []
+        for i_, (a_, x_, y_, _nm) in enumerate(spots_[1:]):
+            if i_ >= n_ or i_ >= len(spare):
+                break
+            out_.append((a_, int(x_), int(y_), spare[i_]))
+        return out_
+
     def prop_mixed() -> List[Tuple[dict, str]]:
         """Rows with a picture chosen that stand for creature files which are not alike. The picture goes to
         every one of them, so one row of 19 - a fire troll, dread orcs, a golem, two elementals, a drider -
@@ -9170,6 +9339,39 @@ def run_gui() -> None:
                 tooltip(b_, f"List them one by one, so each can have its own. {how_}")
                 tk.Label(card, text=how_, bg=CARD, fg="#666", wraplength=900, justify="left",
                          anchor="w").pack(fill="x", padx=10, pady=(0, 8))
+            crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
+                     if rowkey(r_) in props and len(clone_spots(r_)) > 1]
+            if crowd:
+                tk.Label(inner, text="One creature file, several places - a copy gives each its own face",
+                         bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
+                                                                                       pady=(16, 0))
+                tk.Label(inner, text="Not a problem: the game does this everywhere. Copies are made only where "
+                                     "you ask. Leave anyone a quest turns on at none - a script naming the "
+                                     "original will not see a copy.", bg=PANEL, fg="#777", wraplength=900,
+                         justify="left").pack(anchor="w", padx=14)
+            for r_, sp_ in sorted(crowd, key=lambda t: -len(t[1]))[:60]:
+                card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
+                card.pack(fill="x", padx=12, pady=(8, 0))
+                row_ = tk.Frame(card, bg=CARD)
+                row_.pack(fill="x", padx=10, pady=6)
+                nm3_ = str(r_.get("name") or "")
+                nl_ = tk.Label(row_, text=nm3_, bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 11, "bold underline"))
+                nl_.pack(side="left")
+                nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
+                most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
+                spare_ = len([q for q in ((auto_store().get(rowkey(r_)) or {}).get("paths") or [])
+                              if q and os.path.isfile(q)]) - 1
+                tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
+                                    f"{int(r_.get('lines') or 0)} lines of dialogue; {max(0, spare_)} spare "
+                                    "picture(s) made for it", bg=CARD, fg="#666").pack(side="left")
+                n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
+                                     command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
+                sp_box.pack(side="right")
+                tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
+                tooltip(sp_box, "How many of its places get a creature file of their own, each with one of the "
+                                "spare pictures. 0 leaves the game as it is. They are made at export.")
             fixable = sum(1 for v in lost.values() if v)
             if fixable > 1:
                 hdr = tk.Frame(inner, bg=PANEL)
@@ -12625,7 +12827,8 @@ def run_gui() -> None:
         try:
             os.makedirs(d, exist_ok=True)
             entries = [{"name": r["name"], "cres": r["cre_list"], "image": props[rowkey(r)],
-                        "areas": areas_text(r), "box": (crop_for(r) or {}).get("box")} for r in rows]
+                        "areas": areas_text(r), "box": (crop_for(r) or {}).get("box"),
+                        "clones": clones_for(r)} for r in rows]
             lent_rows = [r for r in sorted_rows(False)               # a copy of a creature wears its face
                          if rowkey(r) not in props and r.get("copy_port") and r.get("cre_list")
                          and (face_kept(r) or take_stock)]            # kept by hand, or the whole lot if asked
@@ -12656,7 +12859,7 @@ def run_gui() -> None:
                 else:
                     e_["point_at"] = face                             # already in the game: just point at it
                 entries.append(e_)
-            info = export_mod(d, str(res["mod"]), entries, convert, game_var.get())
+            info = export_mod(d, str(res["mod"]), entries, convert, game_var.get(), clone_prefix())
             try:                                                     # a page to look the set over, in the mod
                 Path(d, "preview.html").write_text(preview_html(str(res["mod"]), preview_items(rows)), encoding="utf-8")   # type: ignore[index]
             except OSError:

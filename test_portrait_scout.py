@@ -212,6 +212,39 @@ class TestToPortraitBmp(unittest.TestCase):
         self.assertFalse(ps.same_race("Orc", "Half-Orc"))
         self.assertFalse(ps.same_race("", "Human"))
 
+    def test_clones_through_export(self):
+        """A creature file standing twice comes out as a copy, a picture of its own and a tp2 line that moves
+        the one actor standing there onto it."""
+        import shutil, struct
+        d = Path(tempfile.mkdtemp())
+        try:
+            pic = d / "face.bmp"                                  # a 1x1 24-bit bitmap is picture enough
+            px = b"\x00\x00\xff\x00"
+            hdr = b"BM" + struct.pack("<IHHI", 14 + 40 + len(px), 0, 0, 54) + \
+                struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(px), 2835, 2835, 0, 0)
+            pic.write_bytes(hdr + px)
+            out = ps.export_mod(str(d / "MyMod"), "a_set", [{
+                "name": "Guard", "cres": ["63GRDAR"], "image": str(pic), "areas": "IW6201",
+                "clones": [("IW6201", 1057, 368, str(pic)), ("IW6201", 856, 234, str(pic))]}],
+                prefix="S9I1")
+            self.assertEqual(out["clones"], 2)
+            cl = (d / "MyMod" / "portraits" / "a_set" / "clones.txt").read_text(encoding="utf-8")
+            self.assertIn("# prefix: S9I1", cl)
+            self.assertIn("63GRDAR\tIW6201\t856\t234\tS9I11", cl)          # sorted by where they stand
+            self.assertIn("63GRDAR\tIW6201\t1057\t368\tS9I12", cl)
+            pre, rows = ps._read_clones(d / "MyMod" / "portraits" / "a_set" / "clones.txt")
+            self.assertEqual(pre, "S9I1")
+            self.assertEqual(len(rows), 2)
+            for n in ("s9i11.bmp", "s9i12.bmp"):                   # each copy has a picture of its own
+                self.assertTrue((d / "MyMod" / "portraits" / "a_set" / n).is_file(), n)
+            tp2 = (d / "MyMod" / f"setup-MyMod.tp2").read_text(encoding="utf-8")
+            self.assertIn("DEFINE_ACTION_FUNCTION ps_clone", tp2)
+            self.assertIn("LAF ps_clone INT_VAR x = 856 y = 234 num = 1", tp2)
+            self.assertIn("cre = ~63GRDAR~ area = ~IW6201~ bmp = ~S9I11~", tp2)
+            self.assertIn("pre = ~S9I1~", tp2)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
