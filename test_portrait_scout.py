@@ -9,6 +9,7 @@ parser, text normalizing, the color words a creature's palette turns into, the
 mod-export helpers, and cutting any picture down to a game portrait.
 """
 import os, struct, sys, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -274,3 +275,30 @@ class TestToPortraitBmp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class SpotsAreDeduped(unittest.TestCase):
+    """A mod ships the areas it changed and its installer copies them into override, so the same placement is
+    read twice. Two copies of one spot mean two cards under one key, and a picture on either shows on both."""
+
+    def test_one_entry_per_place(self):
+        import portrait_scout as ps
+        rows = [{"cre_list": ["12TARSOL"]}]
+        spots = {"12TARSOL": [("IW1000", 100, 200, "soldier"), ("IW1000", 100, 200, "soldier"),
+                              ("IW1000", 300, 400, "soldier"), ("IW1000", 300, 400, "soldier")]}
+        with mock.patch.object(ps, "area_index", lambda *a, **k: (a[4].update(spots) or {})
+                               if len(a) > 4 else {}), \
+             mock.patch.object(ps, "area_names", lambda *a, **k: {}):
+            ps.add_areas(rows, None, None)
+        self.assertEqual(rows[0]["spots"]["12TARSOL"],
+                         [("IW1000", 100, 200, "soldier"), ("IW1000", 300, 400, "soldier")])
+
+    def test_one_place_only_is_not_listed(self):
+        import portrait_scout as ps
+        rows = [{"cre_list": ["12TARSOL"]}]
+        spots = {"12TARSOL": [("IW1000", 100, 200, "s"), ("IW1000", 100, 200, "s")]}
+        with mock.patch.object(ps, "area_index", lambda *a, **k: (a[4].update(spots) or {})
+                               if len(a) > 4 else {}), \
+             mock.patch.object(ps, "area_names", lambda *a, **k: {}):
+            ps.add_areas(rows, None, None)
+        self.assertEqual(rows[0]["spots"], {})       # one place twice over is one place: nothing to copy

@@ -2138,8 +2138,12 @@ def add_areas(rows: List[dict], game: Optional["Game"], text: Optional[Callable[
                 if a not in best or how == "placed":
                     best[a] = how
         r["areas"] = [(a, names.get(a, ""), best[a]) for a in sorted(best)]
-        r["spots"] = {c.upper(): sorted(spots.get(c.upper()) or []) for c in r.get("cre_list", [])
-                      if len(spots.get(c.upper()) or []) > 1}      # where each of its files stands, when twice
+        #   where each of its files stands, when it stands more than once. One spot each: a mod ships the area
+        #   files it changed and its installer puts the same ones in override, so a creature standing in
+        #   iw1000 was found there twice over - two cards for one place, both filed under the one key, so a
+        #   picture given to either showed up on both
+        r["spots"] = {c.upper(): sorted(set(spots.get(c.upper()) or [])) for c in r.get("cre_list", [])
+                      if len(set(spots.get(c.upper()) or [])) > 1}
         shown = [a + (f" {nm}" if nm else "") for a, nm, _h in r["areas"]]
         r["area"] = ", ".join(shown[:3]) + (f" +{len(shown) - 3} more" if len(shown) > 3 else "")
         if r["areas"]:
