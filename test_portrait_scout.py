@@ -242,6 +242,32 @@ class TestToPortraitBmp(unittest.TestCase):
             self.assertIn("LAF ps_clone INT_VAR x = 856 y = 234 num = 1", tp2)
             self.assertIn("cre = ~63GRDAR~ area = ~IW6201~ bmp = ~S9I11~", tp2)
             self.assertIn("pre = ~S9I1~", tp2)
+            # the copies are a component of their own, and the portrait components do not carry them
+            begins = [l for l in tp2.splitlines() if l.startswith("BEGIN ")]
+            self.assertEqual(len(begins), 3, begins)
+            self.assertTrue(begins[2].startswith("BEGIN ~Declone a_set:"), begins[2])
+            parts = tp2.split("BEGIN ")
+            self.assertNotIn("ps_clone", parts[1], "a copy crept into the first portrait component")
+            self.assertNotIn("ps_clone", parts[2], "a copy crept into the second portrait component")
+            self.assertIn("ps_clone", parts[3])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_no_clone_component_when_none(self):
+        """No copies asked for: no declone component in the installer at all."""
+        import shutil, struct
+        d = Path(tempfile.mkdtemp())
+        try:
+            pic = d / "face.bmp"
+            px = b"\x00\x00\xff\x00"
+            pic.write_bytes(b"BM" + struct.pack("<IHHI", 14 + 40 + len(px), 0, 0, 54) +
+                            struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(px), 2835, 2835, 0, 0) + px)
+            out = ps.export_mod(str(d / "Plain"), "a_set", [{
+                "name": "Guard", "cres": ["63GRDAR"], "image": str(pic), "areas": "IW6201"}])
+            self.assertEqual(out["clones"], 0)
+            tp2 = (d / "Plain" / "setup-Plain.tp2").read_text(encoding="utf-8")
+            self.assertEqual(len([l for l in tp2.splitlines() if l.startswith("BEGIN ")]), 2)
+            self.assertNotIn("LAF ps_clone", tp2)
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

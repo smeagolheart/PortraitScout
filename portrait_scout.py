@@ -2463,9 +2463,16 @@ def write_mod_tp2(folder: str) -> int:
                 out.append(f"  LAF ps_portrait INT_VAR replace = {replace} ship = {0 if ship == '0' else 1} "
                            f"STR_VAR cre = ~{cre}~ bmp = ~{bmp}~ set = ~{sdir}~ END"
                            + (f"   // {q(name)}" + (" (inherited)" if ship == "0" else "") if name else ""))
-            pre_, cl_ = clones.get(sdir) or ("S9", [])
+            out.append("")
+        pre_, cl_ = clones.get(sdir) or ("S9", [])
+        if cl_:                                                      # a component of its own, so copying the
+            who_n = len({r[0].upper() for r in cl_})                 # creatures can be left out without losing
+            out += [f"BEGIN ~Declone {q(title)}: a face of its own where one creature stands in several places "
+                    f"({len(cl_)} cop{'ies' if len(cl_) != 1 else 'y'} of {who_n} "
+                    f"creature{'s' if who_n != 1 else ''})~ DESIGNATED {comp + 2}",
+                    f"LABEL ~{_safe_name(root.name)}-{sdir}-declone~"]
             for cre, area, x_, y_, nm_, who_, num_ in cl_:
-                out.append(f"  LAF ps_clone INT_VAR x = {x_} y = {y_} num = {num_} ship = {1 if replace else 1} "
+                out.append(f"  LAF ps_clone INT_VAR x = {x_} y = {y_} num = {num_} ship = 1 "
                            f"STR_VAR cre = ~{cre}~ area = ~{area}~ bmp = ~{nm_}~ set = ~{sdir}~ pre = ~{pre_}~ END"
                            + (f"   // a copy of {cre} standing in {area}" + (f", {q(who_)}" if who_ else "")))
             out.append("")
@@ -8952,6 +8959,9 @@ def run_gui() -> None:
         creature's key goes to that creature and not to the bunch it was merged into). One creature takes at most one
         old key."""
         live = {rowkey(r): r for r in targets}
+        keys = [k for k in keys if k and "@" not in k]               # a copy is filed under its creature and
+        #                                                              where it stands, so it moves when its
+        #                                                              creature moves and never on its own
         by_dlg: Dict[str, List[str]] = defaultdict(list)
         by_cre: Dict[str, List[str]] = defaultdict(list)             # the decloned-by-creature-file keys
         for k, r in live.items():
@@ -14225,9 +14235,16 @@ def run_gui() -> None:
             now_split = list(dict.fromkeys(d_moved.get(k, k) for k in was_split))
             st.setdefault("declone", {})[res["mod"]] = now_split     # type: ignore[index]
         every = [x for r_ in res["rows"] for x in ([r_] + (r_.get("parts") or []))]            # type: ignore[union-attr]
-        moved = remap_keys(list(props), every)
+        moved = remap_keys([k for k in props if "@" not in k], every)
         for old_, new_ in moved.items():
             props[new_] = props.pop(old_)
+        for old_, new_ in moved.items():                             # and the copies of a creature go with it
+            for k_ in [k for k in props if k.startswith(old_ + "@")]:
+                props[new_ + k_[len(old_):]] = props.pop(k_)
+        cl_ = (st.get("clones") or {}).get(res["mod"]) or {}         # type: ignore[index]
+        for old_, new_ in moved.items():                             # as does how many copies were asked for
+            if old_ in cl_:
+                cl_[new_] = cl_.pop(old_)
         s_moved = remap_keys(sorted(skip), every)
         for old_, new_ in s_moved.items():
             skip.discard(old_)
