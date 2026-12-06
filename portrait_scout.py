@@ -11828,6 +11828,10 @@ def run_gui() -> None:
         def add_candidate(path: str) -> None:
             if not dlg.winfo_exists():
                 return
+            state["pool_files"] = None                               # a new picture belongs in the pool at once:
+            #                                                          the list was read when the Pool tab was
+            #                                                          last opened, so anything made since was
+            #                                                          missing from the strip on the next creature
             cell = ttk.Frame(cands, padding=4)
             cols_ = state.get("cand_cols") or cand_cols()
             cell.grid(row=len(cells) // cols_, column=len(cells) % cols_, sticky="n")   # type: ignore[operator]
@@ -12043,6 +12047,10 @@ def run_gui() -> None:
             gstat.set(err if err else "Stopped. The ones already made are here; press Generate for more."
                       if stopped else "Done. Press \"Use this\" under the one you want, or Generate for more.")
             engine_state()
+            try:
+                fill_spares()                                        # what was just made belongs in the strip
+            except (NameError, tk.TclError):
+                pass
 
         def run() -> None:
             try:
@@ -12461,6 +12469,7 @@ def run_gui() -> None:
             mb_ = ttk.Button(spare_bar, text="More...", width=7, command=pick_spare)
             mb_.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(3, 0))
             tooltip(mb_, "All the spares, to pick from.")
+        state["pool_files"] = None                                   # read the folder again for this creature
         dlg.after_idle(fill_spares)
         take_ = str(state.pop("propose_take", "") or "")            # opened from the Pool with a picture
         if take_ and os.path.isfile(take_) and not generic:
