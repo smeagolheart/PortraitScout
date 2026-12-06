@@ -9361,16 +9361,39 @@ def run_gui() -> None:
         d_ = {} if not res else ((st.get("problems_done") or {}).get(str(res["mod"])) or {})   # type: ignore[index]
         return {k: str(v) for k, v in d_.items() if isinstance(k, str)}
 
-    def done_note(key: str, what: str) -> None:
+    def done_note(key: str, what: str, undo: Optional[dict] = None) -> None:
+        """Remember that this one is dealt with, what was done, and how to put it back."""
         res = state["res"]
         if not res:
             return
         d_ = st.setdefault("problems_done", {}).setdefault(str(res["mod"]), {})   # type: ignore[index]
+        u_ = st.setdefault("problems_undo", {}).setdefault(str(res["mod"]), {})   # type: ignore[index]
         if what:
             d_[key] = what
+            if undo:
+                u_[key] = undo
         else:
             d_.pop(key, None)
+            u_.pop(key, None)
         save_settings(st)
+
+    def undo_done(key: str) -> None:
+        """Put back whatever that fix changed: the pictures as they were, a row merged again, copies unasked."""
+        res = state["res"]
+        u_ = {} if not res else ((st.get("problems_undo") or {}).get(str(res["mod"])) or {}).get(key) or {}   # type: ignore[index]
+        rows_ = {rowkey(o): o for o in all_rows()}
+        for k2, v2 in (u_.get("props") or {}).items():
+            if v2:
+                props[k2] = v2
+            else:
+                props.pop(k2, None)
+        for what_, act_ in (("merge", toggle_declone), ("unclone", lambda r_: set_clones(r_, 0))):
+            r2 = rows_.get(str(u_.get(what_) or ""))
+            if r2 is not None:
+                act_(r2)
+        done_note(key, "")
+        persist_props()
+        refresh_table_only()
 
     def is_ok(key: str, kind: str = "") -> bool:
         lst = ok_list()
@@ -9388,11 +9411,12 @@ def run_gui() -> None:
 
     def settle_clash(cre: str, path: str) -> None:
         """Give every creature wanting this creature file the same picture, so nothing is written over."""
+        was_ = {k_: str(props.get(k_) or "") for _n, _p, k_ in (prop_clashes().get(cre) or [])}
         n_ = 0
         for _n, _p, k_ in (prop_clashes().get(cre) or []):
             props[k_] = os.path.normpath(path)
             n_ += 1
-        done_note(f"clash:{cre}", f"all {n_} now show {Path(path).name}")
+        done_note(f"clash:{cre}", f"all {n_} now show {Path(path).name}", {"props": was_})
         persist_props()
         if gallery_now():
             rebuild_keep_scroll()
@@ -9415,7 +9439,8 @@ def run_gui() -> None:
                     continue
                 want_ = clones_wanted(t_[0])
                 if want_ and len(clones_for(t_[0])) >= want_:        # every copy has a picture: done with
-                    fin.append((str(t_[0].get("name") or ""), f"{want_} copies, each with a picture of its own"))
+                    fin.append((rowkey(t_[0]), str(t_[0].get("name") or ""),
+                                f"{want_} copies, each with a picture of its own"))
                 else:
                     crowd.append(t_)
             state["copy_done"] = fin
@@ -9667,7 +9692,8 @@ def run_gui() -> None:
                             props[clone_key(rr, a2, x2, y2)] = os.path.normpath(other)
                         if mine:
                             settle_clash(c, mine)                    # the file the game has keeps one picture
-                        done_note(f"clash:{c}", f"copied into {k}; the other picture went to a copy")
+                        done_note(f"clash:{c}", f"copied into {k}; the other picture went to a copy",
+                                  {"unclone": rowkey(rr)})
                         persist_props()
                         refresh_table_only()
                         redraw()
@@ -9697,7 +9723,8 @@ def run_gui() -> None:
                 b_ = ttk.Button(row_, text="Declone",
                                 command=lambda rr=r_: (toggle_declone(rr),
                                                        done_note(f"mixed:{rowkey(rr)}",
-                                                                 "listed one creature at a time"),
+                                                                 "listed one creature at a time",
+                                                                 {"merge": rowkey(rr)}),
                                                        refresh_table_only(), redraw()))
                 b_.pack(side="right")
                 tick(row_, f"mixed:{rowkey(r_)}", "mixed")
@@ -9725,10 +9752,14 @@ def run_gui() -> None:
                 tk.Label(row_, text=f"  - its picture is gone: {Path(props.get(k_, '')).name}",
                          bg=CARD, fg="#b5452f").pack(side="left")
                 if alt:
-                    b_ = ttk.Button(row_, text="Use the crop that is there",
-                                    command=lambda key=k_, q=alt: (props.__setitem__(key, q),
-                                                                   done_note(f"lost:{key}", f"pointed at {Path(q).name}"),
-                                                                   persist_props(), refresh_table_only(), redraw()))
+                    def point_at(key: str = k_, q: str = alt) -> None:
+                        was = str(props.get(key) or "")              # read before writing, or the undo keeps
+                        props[key] = q                               # the picture it just put there
+                        done_note(f"lost:{key}", f"pointed at {Path(q).name}", {"props": {key: was}})
+                        persist_props()
+                        refresh_table_only()
+                        redraw()
+                    b_ = ttk.Button(row_, text="Use the crop that is there", command=point_at)
                     b_.pack(side="right")
                     tooltip(b_, f"Point it at {Path(alt).name}, another crop of the same picture.")
                 else:
@@ -9756,13 +9787,24 @@ def run_gui() -> None:
                     tk.Label(l2_, text=f"  {name_of.get(who2_, who2_)}", bg=CARD, fg="#333",
                              font=("TkDefaultFont", 9, "bold")).pack(side="left")
                     tk.Label(l2_, text=f"  - {what_}", bg=CARD, fg="#666").pack(side="left")
-                for nm4_, what4_ in sorted(fin_):
+                    u2_ = ttk.Button(l2_, text="Undo", width=6,
+                                     command=lambda key=k2_: (undo_done(key), redraw()))
+                    u2_.pack(side="right")
+                    tooltip(u2_, "Put it back as it was and list it again.")
+                rows2_ = {rowkey(o): o for o in all_rows()}
+                for key4_, nm4_, what4_ in sorted(fin_):
                     l2_ = tk.Frame(box_, bg=CARD)
                     l2_.pack(fill="x", padx=10, pady=3)
                     tk.Label(l2_, text="\u2713", bg=CARD, fg="#1a7f37").pack(side="left")
                     tk.Label(l2_, text=f"  {nm4_}", bg=CARD, fg="#333",
                              font=("TkDefaultFont", 9, "bold")).pack(side="left")
                     tk.Label(l2_, text=f"  - {what4_}", bg=CARD, fg="#666").pack(side="left")
+                    if key4_ in rows2_:
+                        u3_ = ttk.Button(l2_, text="Undo", width=6,
+                                         command=lambda kk=key4_: (set_clones(rows2_[kk], 0), redraw()))
+                        u3_.pack(side="right")
+                        tooltip(u3_, "Ask for no copies of this one after all. The pictures chosen for them "
+                                     "are kept, in case you change your mind back.")
                 for k2_ in sorted(okd):
                     l2_ = tk.Frame(box_, bg=CARD)
                     l2_.pack(fill="x", padx=10, pady=3)
