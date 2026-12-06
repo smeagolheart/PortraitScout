@@ -1594,9 +1594,17 @@ def _wider(data: bytes, by: float, start: float = 0.45) -> bytes:
         return data
 
 
+def bank_spread(settings: dict) -> float:
+    """How wide the shoulder shape under a bank face is, in frame widths: face_bank.shoulders."""
+    try:
+        return max(1.0, min(6.0, float((settings.get("face_bank") or {}).get("shoulders", 2.0))))
+    except (TypeError, ValueError):
+        return 2.0
+
+
 def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, beard: bool = False,
               bald: bool = False, wide: float = 1.0, bare: bool = False, nose: float = 1.0,
-              ears: bool = False, blur: float = 0.0, chin: bool = False) -> bytes:
+              ears: bool = False, blur: float = 0.0, chin: bool = False, spread: float = 2.0) -> bytes:
     """A bank face with the blurred padding around it painted over. The faces were cut from photos that end at
     the chin, so the bottom of each and often its sides are a smooth blur - and a picture started from a blur
     keeps it: the bottom half washed out, or the face in a soft circle. The blur (smooth areas reaching the
@@ -1688,13 +1696,22 @@ def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, bea
                      ).resize((1, 1), Image.BOX).getpixel((0, 0))
         body = None
     d = ImageDraw.Draw(base)
-    sx0, sx1 = (0.0, 1.0) if chin else (-0.05, 1.05)                # a child: to the edges too (narrow ones came back blurred)
-    d.ellipse((int(sx0 * w), yb - 10, int(sx1 * w), yb + int(1.2 * h)), fill=sc)
+    sp_ = 1.0 if chin else max(1.0, float(spread or 1.0))           # how wide the shoulder shape is, in frames.
+    sx0, sx1 = (1.0 - sp_) / 2, (1.0 + sp_) / 2                     # It was 1.1 wide and 1.2 frames tall - taller
+    #                                                                 than wide, so what stood above the chin was
+    #                                                                 a steep dome, and on top of the neck stub a
+    #                                                                 mushroom. The model painted the mushroom:
+    #                                                                 a dark rounded mass in front of the chest,
+    #                                                                 like the back of somebody's head. Wider than
+    #                                                                 the frame, the same ellipse crosses it as a
+    #                                                                 shallow slope - a pair of shoulders
+    ell = (int(sx0 * w), yb - 10, int(sx1 * w), yb + int(1.2 * h))
+    d.ellipse(ell, fill=sc)
     d.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=sc)
     base = base.filter(ImageFilter.GaussianBlur(12))
     shape = Image.new("L", (w, h), 0)                                # where the shoulders go: the body picture's
     ds = ImageDraw.Draw(shape)                                       # folds there only - its arches and walls
-    ds.ellipse((int(sx0 * w), yb - 10, int(sx1 * w), yb + int(1.2 * h)), fill=255)   # behind would come
+    ds.ellipse(ell, fill=255)                                        # behind would come
     ds.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=255)          # back as a background
     shape = shape.filter(ImageFilter.GaussianBlur(16))
     filled = None
