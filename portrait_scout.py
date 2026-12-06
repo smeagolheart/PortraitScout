@@ -8944,8 +8944,8 @@ def run_gui() -> None:
         and quiet at nothing, red and countable otherwise."""
         if not lost_btn.winfo_ismapped():
             lost_btn.pack(side="left", padx=(6, 0))
-        miss, clash = problem_count()
-        tot = miss + clash
+        miss, clash, mixed = problem_count()
+        tot = miss + clash + mixed
         if tot:
             lost_btn.config(text=f"Problems: {tot}...", bg="#b5452f", activebackground="#8f3524")
         else:
@@ -8991,8 +8991,21 @@ def run_gui() -> None:
                 claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[k_], k_))
         return {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_, _k in v}) > 1}
 
-    def problem_count() -> Tuple[int, int]:
-        return len(listed_lost()), len(prop_clashes())
+    def prop_mixed() -> List[Tuple[dict, str]]:
+        """Rows with a picture chosen that stand for creature files which are not alike. The picture goes to
+        every one of them, so one row of 19 - a fire troll, dread orcs, a golem, two elementals, a drider -
+        would write the troll's face onto all nineteen. Declone lists them one by one instead."""
+        out: List[Tuple[dict, str]] = []
+        for r in sorted_rows(False):
+            if rowkey(r) not in props or r.get("one_cre"):
+                continue
+            dif_, how_ = cre_spread(r)
+            if dif_:
+                out.append((r, how_))
+        return out
+
+    def problem_count() -> Tuple[int, int, int]:
+        return len(listed_lost()), len(prop_clashes()), len(prop_mixed())
 
     def copy_text(txt: str) -> None:
         root.clipboard_clear()
@@ -9029,9 +9042,9 @@ def run_gui() -> None:
         def redraw() -> None:
             for w_ in inner.winfo_children():
                 w_.destroy()
-            lost, clash = listed_lost(), prop_clashes()
+            lost, clash, mixed = listed_lost(), prop_clashes(), prop_mixed()
             name_of = {rowkey(o): str(o.get("name") or "") for o in all_rows()}
-            if not lost and not clash:
+            if not lost and not clash and not mixed:
                 tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
                          fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
             for cre, who in sorted(clash.items()):
@@ -9072,6 +9085,25 @@ def run_gui() -> None:
                                      command=lambda c=cre, q=path_: (settle_clash(c, q), redraw()))
                     use.pack(fill="x", pady=(3, 0))
                     tooltip(use, "Point every creature wanting this creature file at this picture.")
+            for r_, how_ in mixed:
+                card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
+                card.pack(fill="x", padx=12, pady=(12, 0))
+                row_ = tk.Frame(card, bg=CARD)
+                row_.pack(fill="x", padx=10, pady=8)
+                nm2_ = str(r_.get("name") or "")
+                nl_ = tk.Label(row_, text=nm2_, bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 11, "bold underline"))
+                nl_.pack(side="left")
+                nl_.bind("<Button-1>", lambda e, t=nm2_: copy_text(t))
+                n_ = len(r_.get("parts") or [])
+                tk.Label(row_, text=f"  - one picture for {n_} creatures that are not alike",
+                         bg=CARD, fg="#8a6d00").pack(side="left")
+                b_ = ttk.Button(row_, text="Declone",
+                                command=lambda rr=r_: (toggle_declone(rr), refresh_table_only(), redraw()))
+                b_.pack(side="right")
+                tooltip(b_, f"List them one by one, so each can have its own. {how_}")
+                tk.Label(card, text=how_, bg=CARD, fg="#666", wraplength=900, justify="left",
+                         anchor="w").pack(fill="x", padx=10, pady=(0, 8))
             fixable = sum(1 for v in lost.values() if v)
             if fixable > 1:
                 hdr = tk.Frame(inner, bg=PANEL)
