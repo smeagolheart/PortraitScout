@@ -3358,6 +3358,14 @@ def bank_spread(pg_: object, gs_: dict) -> float:
         return 2.0
 
 
+def bank_faceonly(pg_: object, gs_: dict) -> bool:
+    """Whether a start picture is the bank's face alone on a plain ground; False on an older generator."""
+    try:
+        return bool(pg_.bank_faceonly(gs_))                      # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def same_race(a: object, b: object) -> bool:
     """Two words naming one race: "Half-Elf" and "half elf", "Drow" and "drow", "NO_RACE" and "no race"."""
     def n(x: object) -> str:
@@ -7211,14 +7219,16 @@ def run_gui() -> None:
                 data = pg_.bank_hulk(data, text)                     # huge body   # type: ignore[attr-defined]
             elif mon_:                                               # a monster: only the face's shape and light
                 data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text),   # type: ignore[attr-defined]
-                                     blur=float(mon_[2]), spread=bank_spread(pg_, gs_))
+                                     blur=float(mon_[2]), spread=bank_spread(pg_, gs_),
+                                     face_only=bank_faceonly(pg_, gs_))
             else:
                 data = pg_.bank_fill(data, pg_.bank_body(gs_, str(p_), text), pg_.bank_scale(gs_, text),
                                      pg_.bank_beard(text) and not (hasattr(pg_, "beard_edit") and pg_.beard_edit(gs_, text)),   # type: ignore[attr-defined]
                                      pg_.bank_bald(text), pg_.bank_wide(text), pg_.bank_bare(text),
                                      pg_.bank_nose(text), pg_.bank_ears(text),
                                  chin="child" in Path(str(p_)).parts,
-                                 spread=bank_spread(pg_, gs_))   # type: ignore[attr-defined]
+                                 spread=bank_spread(pg_, gs_),
+                                 face_only=bank_faceonly(pg_, gs_))   # type: ignore[attr-defined]
         return (data, str(p_)) if data else (None, "")
 
     def start_note(path: str, src: str) -> None:
@@ -11320,13 +11330,15 @@ def run_gui() -> None:
                         mon_ = pg.bank_monster(gs, desc_var.get(), race_v.get())   # type: ignore[attr-defined]
                         ini_ = pg.bank_hulk(ini_, desc_var.get()) if mon_ and len(mon_) > 3 and mon_[3] else \
                             pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()),
-                                         blur=float(mon_[2]), spread=bank_spread(pg, gs)) if mon_ else \
+                                         blur=float(mon_[2]), spread=bank_spread(pg, gs),
+                                         face_only=bank_faceonly(pg, gs)) if mon_ else \
                             pg.bank_fill(ini_, pg.bank_body(gs, init_was, desc_var.get()), pg.bank_scale(gs, desc_var.get()),
                                            pg.bank_beard(desc_var.get()) and not (hasattr(pg, "beard_edit") and pg.beard_edit(gs, desc_var.get())),
                                            pg.bank_bald(desc_var.get()), pg.bank_wide(desc_var.get()),
                                            pg.bank_bare(desc_var.get()), pg.bank_nose(desc_var.get()),
                                            pg.bank_ears(desc_var.get()), chin="child" in Path(init_was).parts,
-                                           spread=bank_spread(pg, gs))   # type: ignore[attr-defined]
+                                           spread=bank_spread(pg, gs),
+                                           face_only=bank_faceonly(pg, gs))   # type: ignore[attr-defined]
                     pr_w, ng_w = pr, ng                           # a name of its own: assigning pr here would
                     if ini_ and bank_person(pg, gs, init_was, desc_var.get(), race_v.get()):   # make it local to
                         pr_w, ng_w = prompt_now(trim=True)            # work(), and Restyle reads it further up

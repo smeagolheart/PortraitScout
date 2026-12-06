@@ -1601,6 +1601,11 @@ def _wider(data: bytes, by: float, start: float = 0.45) -> bytes:
         return data
 
 
+def bank_faceonly(settings: dict) -> bool:
+    """Whether a start picture is the bank's face alone on a plain ground: face_bank.face_only."""
+    return bool((settings.get("face_bank") or {}).get("face_only", True))
+
+
 def bank_spread(settings: dict) -> float:
     """How wide the shoulder shape under a bank face is, in frame widths: face_bank.shoulders."""
     try:
@@ -1611,7 +1616,8 @@ def bank_spread(settings: dict) -> float:
 
 def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, beard: bool = False,
               bald: bool = False, wide: float = 1.0, bare: bool = False, nose: float = 1.0,
-              ears: bool = False, blur: float = 0.0, chin: bool = False, spread: float = 2.0) -> bytes:
+              ears: bool = False, blur: float = 0.0, chin: bool = False, spread: float = 2.0,
+              face_only: bool = False) -> bytes:
     """A bank face with the blurred padding around it painted over. The faces were cut from photos that end at
     the chin, so the bottom of each and often its sides are a smooth blur - and a picture started from a blur
     keeps it: the bottom half washed out, or the face in a soft circle. The blur (smooth areas reaching the
@@ -1636,120 +1642,149 @@ def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, bea
                 body = random.choice(bd_).read_bytes()
         except OSError:
             body = None
-    sw, sh = max(3, w // 8), max(3, h // 8)
-    sm = im.convert("L").filter(ImageFilter.FIND_EDGES).resize((sw, sh), Image.BOX).point(lambda v: 255 if v < 2 else 0)
-    sm = sm.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
-    for box in ((0, 0, sw, 1), (0, sh - 1, sw, sh), (0, 0, 1, sh), (sw - 1, 0, sw, sh)):
-        sm.paste(255, box)                                           # the edge filter's own border is not detail
-    px = sm.load()
-    m = Image.new("L", (sw, sh), 0)
-    mp = m.load()
-    todo = [(x, y) for x in range(1, sw - 1) for y in (1, sh - 2)] + [(x, y) for y in range(1, sh - 1) for x in (1, sw - 2)]
-    while todo:                                                      # smooth blocks joined to the edge
-        x, y = todo.pop()
-        if not (0 <= x < sw and 0 <= y < sh) or mp[x, y] or not px[x, y]:
-            continue
-        mp[x, y] = 255
-        todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-    if not any(m.getextrema()) and scale >= 1.0:
-        return data
-    if 0.5 < scale < 1.0:                                            # the face smaller, its eyes where they were:
-        at = ((w - round(w * scale)) // 2, round(0.335 * h * (1 - scale)))   # the bank's faces are a little
-        size = (round(w * scale), round(h * scale))                  # bigger than a painted head and shoulders
-        canvas = im.filter(ImageFilter.GaussianBlur(40))
-        canvas.paste(im.resize(size, Image.LANCZOS), at)
-        im = canvas
-        mm = Image.new("L", (w, h), 255)                             # the blur found before shrinking, shrunk with
-        inner = m.resize((w, h), Image.NEAREST).resize(size, Image.NEAREST)        # it: everything around is fill,
-        ImageDraw.Draw(inner).rectangle((0, 0, size[0] - 1, size[1] - 1), outline=255, width=max(8, w // 24))
-        mm.paste(inner, at)                                          # and its own edge too: no box around the head
-        m = mm.resize((sw, sh), Image.BOX).point(lambda v: 255 if v > 127 else 0)
-        mp = m.load()
-    yb = next((y for y in range(sh - 1, -1, -1) if sum(1 for x in range(sw) if not mp[x, y]) > sw * 0.25), sh - 1) * 8
     eye_y = 0.335 * h                                                # where the bank puts the eyes
-    hair = im.crop((int(0.42 * w), max(0, int(eye_y - 0.42 * w * scale)), int(0.58 * w),
-                    max(1, int(eye_y - 0.35 * w * scale)))).resize((1, 1), Image.BOX).getpixel((0, 0))   # the crown
-    if beard or bare or chin:                                        # a long beard: the photo's chin and neck go
-        ym = int(eye_y + (0.2 if beard else 0.32 if chin else 0.34) * w * scale)   # too, from the mouth down, or the painting
-        #                                                              (chin: a child's photo - its bright T-shirt
-        #                                                              came back as a pale band under the chin)
-        #                                                              (a bare chest: from under the chin, or the
-        #                                                              photo's collar stays)
-        m.paste(255, (0, ym // 8, sw, sh))                           # keeps a short one
-        mp = m.load()
-        yb = min(yb, ym + 40)
-    m = m.filter(ImageFilter.MaxFilter(5))                           # over the photo's hard edge, not up to it
-    mp = m.load()
-    base = im.filter(ImageFilter.GaussianBlur(30))
-    back = (im.crop((0, 0, w, int(eye_y))).resize((w, h), Image.BILINEAR) if chin else im).filter(
-        ImageFilter.GaussianBlur(80 if chin else 70))                # the background: a child's from above its
-    #                                                                  shoulders only - its photo's pale shirt
-    #                                                                  smeared beside the narrow shoulders
-    try:                                                             # with a painted backdrop's light and brush
-        from PIL import ImageOps                                     # strokes on it: a plain blur is painted back
-        bds_ = sorted((Path(__file__).resolve().parent.parent / "faces" / "_backdrops").glob("*.png"))   # as haze
-        if bds_:
-            bl_ = ImageOps.autocontrast(Image.open(random.choice(bds_)).convert("L").resize((w, h), Image.LANCZOS))
-            bl_ = Image.blend(Image.new("L", (w, h), 128), bl_, 0.55)
-            back = ImageChops.add(back, Image.merge("RGB", (bl_, bl_, bl_)), 1.0, -128)
-    except Exception:  # noqa: BLE001 - no backdrops: the plain blur
-        pass
-    #                                                                  a photo's pale shirt blurred in came back as
-    #                                                                  a washed-out smear beside the shoulders
-    sc = im.crop((w // 3, max(0, yb - 40), 2 * w // 3, max(1, yb - 5))).resize((1, 1), Image.BOX).getpixel((0, 0))
-    sc = tuple(int(v * 0.75) for v in sc)                            # the collar's color, darker - but not so
-    if sum(sc) / 3 < 70:                                             # dark that the whole lower half of the
-        lift = 70 / max(1.0, sum(sc) / 3)                            # picture is one near-black field with
-        sc = tuple(min(255, int(v * lift)) for v in sc)              # nothing in it for the painting to take
-    #                                                                  hold of. Photographed collars run from
-    #                                                                  39 to 108 of 255 before this, and the
-    #                                                                  body's own shading darkens it again
-    if bare:                                                         # a bare chest: skin, from the chin down
-        sc = im.crop((int(0.46 * w), int(eye_y + 0.06 * w * scale), int(0.54 * w), int(eye_y + 0.13 * w * scale))
-                     ).resize((1, 1), Image.BOX).getpixel((0, 0))
-        body = None
-    d = ImageDraw.Draw(base)
-    sp_ = 1.0 if chin else max(1.0, float(spread or 1.0))           # how wide the shoulder shape is, in frames.
-    sx0, sx1 = (1.0 - sp_) / 2, (1.0 + sp_) / 2                     # It was 1.1 wide and 1.2 frames tall - taller
-    #                                                                 than wide, so what stood above the chin was
-    #                                                                 a steep dome, and on top of the neck stub a
-    #                                                                 mushroom. The model painted the mushroom:
-    #                                                                 a dark rounded mass in front of the chest,
-    #                                                                 like the back of somebody's head. Wider than
-    #                                                                 the frame, the same ellipse crosses it as a
-    #                                                                 shallow slope - a pair of shoulders
-    ell = (int(sx0 * w), yb - 10, int(sx1 * w), yb + int(1.2 * h))
-    d.ellipse(ell, fill=sc)
-    d.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=sc)
-    base = base.filter(ImageFilter.GaussianBlur(12))
-    shape = Image.new("L", (w, h), 0)                                # where the shoulders go: the body picture's
-    ds = ImageDraw.Draw(shape)                                       # folds there only - its arches and walls
-    ds.ellipse(ell, fill=255)                                        # behind would come
-    ds.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=255)          # back as a background
-    shape = shape.filter(ImageFilter.GaussianBlur(16))
-    filled = None
-    if body:
-        try:
+    s_ = w * scale
+    if face_only:                                                    # only the face from the bank: the head cut
+        #                                                              out on a soft oval and set on a plain
+        #                                                              painterly ground. Nothing of the photo's
+        #                                                              own background, no blurred tail, no
+        #                                                              painted body - every one of those had to
+        #                                                              be painted over, and what the painting
+        #                                                              did with them instead was the trouble
+        cx = w / 2
+        head_ = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(head_).ellipse((cx - 0.44 * s_, eye_y - 0.62 * s_, cx + 0.44 * s_, eye_y + 0.50 * s_), fill=255)
+        head_ = head_.filter(ImageFilter.GaussianBlur(max(4, int(0.08 * s_))))
+        ground = Image.new("RGB", (w, h), (104, 99, 94))             # a neutral ground: the Background words
+        try:                                                         # say what color it should become
             from PIL import ImageOps
-            lum = ImageOps.autocontrast(Image.open(io.BytesIO(body)).convert("L").resize((w, h), Image.LANCZOS))
-            lum = lum.point(lambda v: min(255, int(v * 1.6)))
-            lum = Image.blend(lum, Image.new("L", (w, h), 230), 0.35)   # folds, not a whole outfit to copy
-            filled = Image.composite(ImageChops.multiply(base, Image.merge("RGB", (lum, lum, lum))), back, shape)
-        except Exception:  # noqa: BLE001
-            filled = None
-    if filled is None:
-        lum = Image.effect_noise((w // 40 + 2, h // 40 + 2), 40).resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(14))
-        nz = Image.blend(Image.new("RGB", (w, h), (128, 128, 128)), Image.merge("RGB", (lum, lum, lum)), 0.6)
-        filled = Image.composite(ImageChops.add(base, nz, 1.0, -128), back, shape)
-    if beard:                                                        # a beard down the chest, in the hair's color,
-        bw, by = int(0.3 * w * scale), int(eye_y + 0.16 * w * scale)  # combed in long strands
-        bm = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(bm).ellipse((w // 2 - bw, by, w // 2 + bw, by + int(0.45 * h)), fill=255)
-        bm = bm.filter(ImageFilter.GaussianBlur(14))
-        strands = Image.effect_noise((w // 5 + 1, h // 60 + 1), 22).resize((w, h), Image.BICUBIC)
-        col = Image.new("RGB", (w, h), tuple(int(v * 0.75) for v in hair))
-        col = ImageChops.add(col, Image.merge("RGB", (strands, strands, strands)), 1.0, -128)
-        filled = Image.composite(col, filled, bm)
+            bds_ = sorted((Path(__file__).resolve().parent.parent / "faces" / "_backdrops").glob("*.png"))
+            if bds_:
+                bl_ = ImageOps.autocontrast(Image.open(random.choice(bds_)).convert("L").resize((w, h), Image.LANCZOS))
+                bl_ = Image.blend(Image.new("L", (w, h), 128), bl_, 0.5)
+                ground = ImageChops.add(ground, Image.merge("RGB", (bl_, bl_, bl_)), 1.0, -128)
+        except Exception:  # noqa: BLE001 - the plain ground
+            pass
+        filled = ground
+        m = ImageChops.invert(head_).resize((max(3, w // 8), max(3, h // 8)), Image.BOX)
+        yb = int(eye_y + 0.50 * s_)                                  # the chin, for the beard below it
+        hair = im.crop((int(0.42 * w), max(0, int(eye_y - 0.42 * s_)), int(0.58 * w),
+                        max(1, int(eye_y - 0.35 * s_)))).resize((1, 1), Image.BOX).getpixel((0, 0))
+    else:
+        sw, sh = max(3, w // 8), max(3, h // 8)
+        sm = im.convert("L").filter(ImageFilter.FIND_EDGES).resize((sw, sh), Image.BOX).point(lambda v: 255 if v < 2 else 0)
+        sm = sm.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
+        for box in ((0, 0, sw, 1), (0, sh - 1, sw, sh), (0, 0, 1, sh), (sw - 1, 0, sw, sh)):
+            sm.paste(255, box)                                           # the edge filter's own border is not detail
+        px = sm.load()
+        m = Image.new("L", (sw, sh), 0)
+        mp = m.load()
+        todo = [(x, y) for x in range(1, sw - 1) for y in (1, sh - 2)] + [(x, y) for y in range(1, sh - 1) for x in (1, sw - 2)]
+        while todo:                                                      # smooth blocks joined to the edge
+            x, y = todo.pop()
+            if not (0 <= x < sw and 0 <= y < sh) or mp[x, y] or not px[x, y]:
+                continue
+            mp[x, y] = 255
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        if not any(m.getextrema()) and scale >= 1.0:
+            return data
+        if 0.5 < scale < 1.0:                                            # the face smaller, its eyes where they were:
+            at = ((w - round(w * scale)) // 2, round(0.335 * h * (1 - scale)))   # the bank's faces are a little
+            size = (round(w * scale), round(h * scale))                  # bigger than a painted head and shoulders
+            canvas = im.filter(ImageFilter.GaussianBlur(40))
+            canvas.paste(im.resize(size, Image.LANCZOS), at)
+            im = canvas
+            mm = Image.new("L", (w, h), 255)                             # the blur found before shrinking, shrunk with
+            inner = m.resize((w, h), Image.NEAREST).resize(size, Image.NEAREST)        # it: everything around is fill,
+            ImageDraw.Draw(inner).rectangle((0, 0, size[0] - 1, size[1] - 1), outline=255, width=max(8, w // 24))
+            mm.paste(inner, at)                                          # and its own edge too: no box around the head
+            m = mm.resize((sw, sh), Image.BOX).point(lambda v: 255 if v > 127 else 0)
+            mp = m.load()
+        yb = next((y for y in range(sh - 1, -1, -1) if sum(1 for x in range(sw) if not mp[x, y]) > sw * 0.25), sh - 1) * 8
+        eye_y = 0.335 * h                                                # where the bank puts the eyes
+        hair = im.crop((int(0.42 * w), max(0, int(eye_y - 0.42 * w * scale)), int(0.58 * w),
+                        max(1, int(eye_y - 0.35 * w * scale)))).resize((1, 1), Image.BOX).getpixel((0, 0))   # the crown
+        if beard or bare or chin:                                        # a long beard: the photo's chin and neck go
+            ym = int(eye_y + (0.2 if beard else 0.32 if chin else 0.34) * w * scale)   # too, from the mouth down, or the painting
+            #                                                              (chin: a child's photo - its bright T-shirt
+            #                                                              came back as a pale band under the chin)
+            #                                                              (a bare chest: from under the chin, or the
+            #                                                              photo's collar stays)
+            m.paste(255, (0, ym // 8, sw, sh))                           # keeps a short one
+            mp = m.load()
+            yb = min(yb, ym + 40)
+        m = m.filter(ImageFilter.MaxFilter(5))                           # over the photo's hard edge, not up to it
+        mp = m.load()
+        base = im.filter(ImageFilter.GaussianBlur(30))
+        back = (im.crop((0, 0, w, int(eye_y))).resize((w, h), Image.BILINEAR) if chin else im).filter(
+            ImageFilter.GaussianBlur(80 if chin else 70))                # the background: a child's from above its
+        #                                                                  shoulders only - its photo's pale shirt
+        #                                                                  smeared beside the narrow shoulders
+        try:                                                             # with a painted backdrop's light and brush
+            from PIL import ImageOps                                     # strokes on it: a plain blur is painted back
+            bds_ = sorted((Path(__file__).resolve().parent.parent / "faces" / "_backdrops").glob("*.png"))   # as haze
+            if bds_:
+                bl_ = ImageOps.autocontrast(Image.open(random.choice(bds_)).convert("L").resize((w, h), Image.LANCZOS))
+                bl_ = Image.blend(Image.new("L", (w, h), 128), bl_, 0.55)
+                back = ImageChops.add(back, Image.merge("RGB", (bl_, bl_, bl_)), 1.0, -128)
+        except Exception:  # noqa: BLE001 - no backdrops: the plain blur
+            pass
+        #                                                                  a photo's pale shirt blurred in came back as
+        #                                                                  a washed-out smear beside the shoulders
+        sc = im.crop((w // 3, max(0, yb - 40), 2 * w // 3, max(1, yb - 5))).resize((1, 1), Image.BOX).getpixel((0, 0))
+        sc = tuple(int(v * 0.75) for v in sc)                            # the collar's color, darker - but not so
+        if sum(sc) / 3 < 70:                                             # dark that the whole lower half of the
+            lift = 70 / max(1.0, sum(sc) / 3)                            # picture is one near-black field with
+            sc = tuple(min(255, int(v * lift)) for v in sc)              # nothing in it for the painting to take
+        #                                                                  hold of. Photographed collars run from
+        #                                                                  39 to 108 of 255 before this, and the
+        #                                                                  body's own shading darkens it again
+        if bare:                                                         # a bare chest: skin, from the chin down
+            sc = im.crop((int(0.46 * w), int(eye_y + 0.06 * w * scale), int(0.54 * w), int(eye_y + 0.13 * w * scale))
+                         ).resize((1, 1), Image.BOX).getpixel((0, 0))
+            body = None
+        d = ImageDraw.Draw(base)
+        sp_ = 1.0 if chin else max(1.0, float(spread or 1.0))           # how wide the shoulder shape is, in frames.
+        sx0, sx1 = (1.0 - sp_) / 2, (1.0 + sp_) / 2                     # It was 1.1 wide and 1.2 frames tall - taller
+        #                                                                 than wide, so what stood above the chin was
+        #                                                                 a steep dome, and on top of the neck stub a
+        #                                                                 mushroom. The model painted the mushroom:
+        #                                                                 a dark rounded mass in front of the chest,
+        #                                                                 like the back of somebody's head. Wider than
+        #                                                                 the frame, the same ellipse crosses it as a
+        #                                                                 shallow slope - a pair of shoulders
+        ell = (int(sx0 * w), yb - 10, int(sx1 * w), yb + int(1.2 * h))
+        d.ellipse(ell, fill=sc)
+        d.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=sc)
+        base = base.filter(ImageFilter.GaussianBlur(12))
+        shape = Image.new("L", (w, h), 0)                                # where the shoulders go: the body picture's
+        ds = ImageDraw.Draw(shape)                                       # folds there only - its arches and walls
+        ds.ellipse(ell, fill=255)                                        # behind would come
+        ds.rectangle((int(0.35 * w), yb - 60, int(0.65 * w), yb + 20), fill=255)          # back as a background
+        shape = shape.filter(ImageFilter.GaussianBlur(16))
+        filled = None
+        if body:
+            try:
+                from PIL import ImageOps
+                lum = ImageOps.autocontrast(Image.open(io.BytesIO(body)).convert("L").resize((w, h), Image.LANCZOS))
+                lum = lum.point(lambda v: min(255, int(v * 1.6)))
+                lum = Image.blend(lum, Image.new("L", (w, h), 230), 0.35)   # folds, not a whole outfit to copy
+                filled = Image.composite(ImageChops.multiply(base, Image.merge("RGB", (lum, lum, lum))), back, shape)
+            except Exception:  # noqa: BLE001
+                filled = None
+        if filled is None:
+            lum = Image.effect_noise((w // 40 + 2, h // 40 + 2), 40).resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(14))
+            nz = Image.blend(Image.new("RGB", (w, h), (128, 128, 128)), Image.merge("RGB", (lum, lum, lum)), 0.6)
+            filled = Image.composite(ImageChops.add(base, nz, 1.0, -128), back, shape)
+        if beard:                                                        # a beard down the chest, in the hair's color,
+            bw, by = int(0.3 * w * scale), int(eye_y + 0.16 * w * scale)  # combed in long strands
+            bm = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(bm).ellipse((w // 2 - bw, by, w // 2 + bw, by + int(0.45 * h)), fill=255)
+            bm = bm.filter(ImageFilter.GaussianBlur(14))
+            strands = Image.effect_noise((w // 5 + 1, h // 60 + 1), 22).resize((w, h), Image.BICUBIC)
+            col = Image.new("RGB", (w, h), tuple(int(v * 0.75) for v in hair))
+            col = ImageChops.add(col, Image.merge("RGB", (strands, strands, strands)), 1.0, -128)
+            filled = Image.composite(col, filled, bm)
     mask = m.resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(24))
     out = Image.composite(filled, im, mask)
     s_ = w * scale
