@@ -9608,18 +9608,49 @@ def run_gui() -> None:
                 tk.Label(inner_, text="No creature you have chosen a picture for stands in more than one "
                                       "place.", bg=PANEL, fg="#777").pack(anchor="w", padx=14, pady=(16, 0))
             def one_row(r_: dict, sp_: List[Tuple[str, int, int, str]]) -> None:
+                """One creature: its name, what to do about it, and then what it is.
+
+                The buttons used to sit against the right edge, a screen away from the name they belonged to,
+                so on a wide window you had to track back along the row to be sure you were answering the
+                creature you meant. They follow the name now, in a column, with the name padded to a fixed
+                width so the column holds however long the names are. What the creature does is said after
+                them, where its length no longer pushes anything about."""
                 card = tk.Frame(inner_, bg=CARD, bd=1, relief="solid")
                 card.pack(fill="x", padx=12, pady=(8, 0))
                 row_ = tk.Frame(card, bg=CARD)
                 row_.pack(fill="x", padx=10, pady=6)
                 nm3_ = str(r_.get("name") or "")
-                nl_ = tk.Label(row_, text=nm3_, bg=CARD, fg="#1a5fb4", cursor="hand2",
-                               font=("TkDefaultFont", 11, "bold underline"))
+                NW = 32                                              # the column the buttons start at
+                short_nm = nm3_ if len(nm3_) <= NW else nm3_[:NW - 1] + "\u2026"
+                nl_ = tk.Label(row_, text=short_nm, width=NW, anchor="w", bg=CARD, fg="#1a5fb4",
+                               cursor="hand2", font=("TkDefaultFont", 11, "bold underline"))
                 nl_.pack(side="left")
                 nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
+                if short_nm != nm3_:
+                    tooltip(nl_, nm3_)
+                n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                tk.Label(row_, text="Copies", bg=CARD, fg="#666").pack(side="left", padx=(6, 4))
+                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v)
+                sp_box.pack(side="left")
+                tooltip(sp_box, f"How many of its {len(sp_)} places get a creature file of their own. 0 leaves "
+                                f"the game as it is; {len(sp_) - 1} gives every place but the first its own. "
+                                "Each copy starts with no picture and is left out of the export until one is "
+                                "chosen for it, so nothing is settled with a picture you turned down.")
+                ci_ = ttk.Button(row_, text="Ignore", width=8)
+                ci_.pack(side="left", padx=(10, 0))
+                pk_ = ttk.Button(row_, text="View", width=6, command=lambda rr=r_: peek(rr))
+                pk_.pack(side="left", padx=(6, 0))
+                tooltip(pk_, "Show the picture proposed for this creature.")
+                pp_ = ttk.Button(row_, text="Propose", width=8, command=lambda rr=r_: open_propose(rr))
+                pp_.pack(side="left", padx=(6, 0))
+                tooltip(pp_, "Open this creature on the Propose tab.")
+                go_ = ttk.Button(row_, text="Fill in", width=7,
+                                 command=lambda t=nm3_: (search_var.set(t), view_var.set("gallery"),
+                                                         show_view()))
+                go_.pack(side="left", padx=(6, 0))
+                tooltip(go_, "Find this creature and its copies in the gallery, where each can be proposed "
+                             "for like any other. The copies are named \u201c(copy 2)\u201d and so on.")
                 most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
-                got_ = len(clones_for(r_))
-                want_ = clones_wanted(r_)
                 #   How crowded the worst area is, said in English at both ends: "1 of them in one place"
                 #   is no answer to how many stand together, and "all of them" reads better than repeating
                 #   the number it has just given
@@ -9627,64 +9658,43 @@ def run_gui() -> None:
                           "all in one place" if most_ == len(sp_) else
                           f"{most_} of them in one place")
                 lines_ = int(r_.get("lines") or 0)
-                tk.Label(row_, text=f"  - stands {len(sp_)} times, {where_}; "
+                tk.Label(row_, text=f"   stands {len(sp_)} times, {where_}; "
                                     f"{lines_} line{'' if lines_ == 1 else 's'} of dialogue", bg=CARD,
                          fg="#666").pack(side="left")
                 want_lab = tk.Label(row_, text="", bg=CARD, fg="#8a6d00",
                                     font=("TkDefaultFont", 9, "bold"))
                 want_lab.pack(side="left")
-                n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                ign_note = tk.Label(row_, text="", bg=CARD, fg="#888")
+                ign_note.pack(side="left")
 
-                def set_n(k_: int, rr: dict = r_, v_: tk.StringVar = n_v, lab_: object = want_lab) -> None:
+                def set_n(k_: int, rr: dict = r_, v_: tk.StringVar = n_v, lab_: object = want_lab,
+                          btn: object = go_) -> None:
                     """How many copies, written where it stands. No redraw: going down a long list, a page
                     that jumps back to the top on every button is worse than a row that waits to move."""
                     k_ = max(0, min(k_, len(clone_spots(rr)) - 1))
                     set_clones(rr, k_)
                     v_.set(str(k_))
-                    short_ = k_ - len(clones_for(rr))
-                    lab_.configure(text=f"   {short_} of {k_} copies still want a picture"   # type: ignore[attr-defined]
-                                        if short_ > 0 else
+                    left_ = k_ - len(clones_for(rr))
+                    lab_.configure(text=f"   {left_} of {k_} copies still want a picture"   # type: ignore[attr-defined]
+                                        if left_ > 0 else
                                         (f"   {k_} copies, each with a picture" if k_ else ""))
+                    btn.state(["!disabled" if k_ else "disabled"])   # type: ignore[attr-defined]
                     show_lost()                                      # the counts, without drawing the list
+                def typed(_e: object = None, v: tk.StringVar = n_v, rr: dict = r_) -> None:
+                    """Whatever is in the box, read as a number - it can be typed in, not only stepped."""
+                    try:
+                        set_n(int(str(v.get()).strip() or 0))
+                    except ValueError:
+                        set_n(clones_wanted(rr))                     # not a number: put back what it was
+                sp_box.configure(command=typed)
+                sp_box.bind("<Return>", typed)
+                sp_box.bind("<FocusOut>", typed)
                 set_n(clones_wanted(r_))
-                if clones_wanted(r_):                                # where to go and give them their faces
-                    go_ = ttk.Button(row_, text="Fill in", width=7,
-                                     command=lambda t=nm3_: (search_var.set(t), view_var.set("gallery"),
-                                                             show_view()))
-                    go_.pack(side="right", padx=(10, 0))
-                    tooltip(go_, "Find this creature and its copies in the gallery, where each can be proposed "
-                                 "for like any other. The copies are named \u201c(copy 2)\u201d and so on.")
-                pp_ = ttk.Button(row_, text="Propose", width=8, command=lambda rr=r_: open_propose(rr))
-                pp_.pack(side="right", padx=(10, 0))                 # packed first, so it sits right of View
-                tooltip(pp_, "Open this creature on the Propose tab.")
-                pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
-                pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
-                tooltip(pk_, "Show the picture proposed for this creature.")
-                ci_ = ttk.Button(row_, text="Ignore", width=8)      # between All and View, as the rest are
-                ci_.pack(side="right", padx=(10, 0))
-                ign_note = tk.Label(row_, text="", bg=CARD, fg="#888")
-                ign_note.pack(side="left")
                 fade_row(ci_, nl_, ign_note,
                          lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, True),
                          lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, False))
                 tooltip(ci_, "Leave this creature out of the list. It greys where it is, so the page does not "
                              "jump, and goes down to Settled next time the list is drawn.")
-                all_b = ttk.Button(row_, text="All", width=4,
-                                   command=lambda k=len(sp_): set_n(k - 1))
-                all_b.pack(side="right", padx=(6, 0))
-                tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
-                               "first, which keeps the one the game has.")
-                none_b = ttk.Button(row_, text="None", width=5,
-                                    command=lambda: set_n(0))
-                none_b.pack(side="right", padx=(6, 0))
-                tooltip(none_b, "Leave this creature as the game has it.")
-                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
-                                     command=lambda v=n_v: set_n(int(v.get() or 0)))
-                sp_box.pack(side="right")
-                tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
-                tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
-                                "it is. Each copy starts with no picture and is left out of the export until "
-                                "one is chosen for it, so nothing is settled with a picture you turned down.")
 
             def lay(rows_: list, head_: str, note_: str = "") -> None:
                 """A headed run of rows, longest first. Nothing at all when the list is empty, so a heading
