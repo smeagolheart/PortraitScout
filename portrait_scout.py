@@ -9160,7 +9160,8 @@ def run_gui() -> None:
             lost_btn.pack(side="left", padx=(6, 0))
         miss, clash, mixed = problem_count()
         tot = miss + clash + mixed
-        many_ = sum(1 for r_ in sorted_rows(False) if rowkey(r_) in props and len(clone_spots(r_)) > 1)
+        many_ = sum(1 for r_ in sorted_rows(False) if rowkey(r_) in props and not r_.get("one_spot")
+                    and len(clone_spots(r_)) > 1)                    # the copies themselves are not waiting
         if many_ and not copies_btn.winfo_ismapped():                # an offer, never a problem: its own button
             copies_btn.pack(side="left", padx=(6, 0))
         elif not many_ and copies_btn.winfo_ismapped():
@@ -9445,7 +9446,8 @@ def run_gui() -> None:
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
         def redraw() -> None:
             all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
-                    if rowkey(r_) in props and len(clone_spots(r_)) > 1]
+                    if rowkey(r_) in props and not r_.get("one_spot")   # a copy is the answer, not the question:
+                    and len(clone_spots(r_)) > 1]                       # it gets a file of its own at export
             fin, crowd = [], []
             for t_ in all_:
                 if is_ok(f"copy:{rowkey(t_[0])}"):
