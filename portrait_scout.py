@@ -9011,6 +9011,14 @@ def run_gui() -> None:
         status.set(f"{len(can)} proposal(s) now point at another crop of the same picture"
                    + (f"; {len(lost) - len(can)} still have nothing to use." if len(can) < len(lost) else "."))
 
+    def look_for(r: dict, cre: str) -> Tuple[str, str, str]:
+        """What this row would paint for one creature file: the file's own race, gender and animation where the
+        row knows them one by one, else the row's."""
+        for p_ in (r.get("parts") or []):
+            if str(p_.get("one_cre") or "").upper() == str(cre).upper():
+                return (str(p_.get("race") or ""), str(p_.get("sex") or ""), str(p_.get("anim") or ""))
+        return (str(r.get("race") or ""), str(r.get("sex") or ""), str(r.get("anim") or ""))
+
     def prop_clashes() -> Dict[str, List[Tuple[str, str, str]]]:
         """Creature files two listed creatures both want, each with a different picture. The game keeps one
         portrait per creature file, so one picture wins and the other goes quietly."""
@@ -9022,6 +9030,14 @@ def run_gui() -> None:
             for c_ in (r.get("cre_list") or []):
                 claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[k_], k_))
         return {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_, _k in v}) > 1}
+
+    def clash_same(cre: str, who: List[Tuple[str, str, str]]) -> bool:
+        """Whether everybody wanting this creature file would paint the same creature. One creature that speaks
+        in two conversations is nobody's problem - either picture suits it. Two rows that would paint different
+        races on one file is somebody being wrong."""
+        rows_ = {rowkey(o): o for o in all_rows()}
+        looks = {look_for(rows_[k_], cre) for _n, _p, k_ in who if k_ in rows_}
+        return len(looks) < 2
 
     def prop_mixed() -> List[Tuple[dict, str]]:
         """Rows with a picture chosen that stand for creature files which are not alike. The picture goes to
@@ -9079,7 +9095,19 @@ def run_gui() -> None:
             if not lost and not clash and not mixed:
                 tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
                          fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
-            for cre, who in sorted(clash.items()):
+            same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
+            mixed_ = [c_ for c_ in clash if not same_[c_]]
+            if len(clash) - len(mixed_) > 1:
+                hd_ = tk.Frame(inner, bg=PANEL)
+                hd_.pack(fill="x", padx=12, pady=(14, 0))
+                n_ = len(clash) - len(mixed_)
+                sb_ = ttk.Button(hd_, text=f"Settle the {n_} same-creature ones",
+                                 command=lambda: ([settle_clash(c_, clash[c_][0][1])
+                                                   for c_ in list(clash) if same_[c_]], redraw()))
+                sb_.pack(side="left")
+                tooltip(sb_, "Every clash where the same creature speaks in two conversations, given the first "
+                             "of its pictures. Either one suits it, so there is nothing to weigh.")
+            for cre, who in sorted(clash.items(), key=lambda kv: (same_[kv[0]], kv[0])):
                 card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
                 card.pack(fill="x", padx=12, pady=(12, 0))
                 head = tk.Frame(card, bg=CARD)
@@ -9089,9 +9117,11 @@ def run_gui() -> None:
                 cb_.pack(side="left")
                 cb_.bind("<Button-1>", lambda e, c=cre: copy_text(c))
                 tooltip(cb_, "Click to copy the creature file name, to search for it in Gallery or Propose.")
-                tk.Label(head, text=f"  - {len(who)} creatures want this one creature file, with different "
-                                    "pictures. Click the picture they should all show.",
-                         bg=CARD, fg="#8a6d00").pack(side="left")
+                tk.Label(head, text=(f"  - the same creature speaks in {len(who)} conversations. Either picture "
+                                     "suits it - click one." if same_.get(cre) else
+                                     f"  - {len(who)} creatures of different kinds want this one creature file. "
+                                     "One of them is wrong. Click the picture it should show."),
+                         bg=CARD, fg="#8a6d00" if same_.get(cre) else "#b5452f").pack(side="left")
                 strip = tk.Frame(card, bg=CARD)
                 strip.pack(fill="x", padx=10, pady=(4, 10))
                 seen_: set = set()
@@ -9108,6 +9138,10 @@ def run_gui() -> None:
                     else:
                         lb_ = tk.Label(col, text="(picture missing)", bg=CARD, fg="#b5452f", width=20, height=8)
                     lb_.pack()
+                    look_ = look_for({rowkey(o): o for o in all_rows()}.get(_k, {}), cre) if not same_.get(cre) else ()
+                    if look_ and any(look_):
+                        tk.Label(col, text=" ".join(x for x in look_ if x)[:40], bg=CARD, fg="#666",
+                                 wraplength=170).pack(fill="x")
                     nl_ = tk.Label(col, text=f"{letter}.  {nm_}", bg=CARD, cursor="hand2",
                                    fg="#1a5fb4", font=("TkDefaultFont", 9, "underline"), wraplength=170)
                     nl_.pack(fill="x")
