@@ -849,6 +849,16 @@ def describe(row: dict, settings: dict, age: str = "", look: str = "", outfit: s
     #                                                              bare_races is five races long - the race's own
     #                                                              words are the better test
 
+    fb_ = str(settings.get("outfit_fallback") or "").strip()     # nothing anywhere says what this one wears:
+    if not wear and fb_ and not (spirit or beast or dressed) \
+            and rkey and (manlike or _MONSTROUS.search(rkey)):   # no role in the animation name, no clothes on
+        wear = fb_                                               # the sprite, no cloth color in the file. The
+    #                                                              bank face then sat over a shapeless brown
+    #                                                              blur, because the words said nothing about
+    #                                                              anything below the chin and there was nothing
+    #                                                              to paint there. Only people and the manlike
+    #                                                              monsters - an orc, a goblin, an ogre, a troll;
+    #                                                              a dragon or an elemental wears nothing
     free_wear = bool(wear) and wear not in outfits and str(wear).strip().lower() not in NOTHING_PICKED
     if wear and (picked or free_wear or not (spirit or beast)):
         worn_ = str(wear) if free_wear else outfit_text(settings, wear, gender, major, minor if minor != major else "")
