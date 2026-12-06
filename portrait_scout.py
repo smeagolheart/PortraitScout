@@ -9606,20 +9606,12 @@ def run_gui() -> None:
         def redraw() -> None:
             all_, fin, crowd, doing = copy_lists()
             state["copy_done"] = fin
-            if all_:
-                hd_ = tk.Frame(inner_, bg=PANEL)
-                hd_.pack(fill="x", padx=14, pady=(16, 0))
-                every = all(is_ok(f"copy:{rowkey(r_)}") for r_, _s in all_)
-                v0 = tk.BooleanVar(value=every)
+            v0 = tk.BooleanVar(value=bool(all_) and all(is_ok(f"copy:{rowkey(r_)}") for r_, _s in all_))
 
-                def all_ok() -> None:
-                    for r2_, _s2 in all_:
-                        ok_set(f"copy:{rowkey(r2_)}", v0.get())
-                    (state.get("fix_redraw") or (lambda: None))()
-                cb_ = tk.Checkbutton(hd_, text="Ignore all of these", variable=v0, bg=PANEL, fg="#666",
-                                     activebackground=PANEL, selectcolor=PANEL, command=all_ok)
-                cb_.pack(side="right")
-                tooltip(cb_, "Tick every one below, so none of them is listed. Untick to bring them all back.")
+            def all_ok() -> None:
+                for r2_, _s2 in all_:
+                    ok_set(f"copy:{rowkey(r2_)}", v0.get())
+                (state.get("fix_redraw") or (lambda: None))()
             if not all_ and state["res"] and props:
                 tk.Label(inner_, text="No creature you have chosen a picture for stands in more than one "
                                       "place.", bg=PANEL, fg="#777").pack(anchor="w", padx=14, pady=(16, 0))
@@ -9739,7 +9731,7 @@ def run_gui() -> None:
                 if not rows_:
                     return
                 hr_ = tk.Frame(inner_, bg=PANEL)
-                hr_.pack(fill="x", padx=14, pady=(16, 0))
+                hr_.pack(fill="x", padx=14, pady=(10, 0))
                 if sort_:
                     rb_ = ttk.Button(hr_, text="Refresh", width=8,
                                      command=lambda: (state.get("fix_redraw") or (lambda: None))())
@@ -9747,10 +9739,15 @@ def run_gui() -> None:
                     tooltip(rb_, "Draw the list again, so everything answered since drops to its own section "
                                  "below. Nothing is lost by leaving it: it sorts itself next time the tab is "
                                  "opened.")
+                    cb_ = tk.Checkbutton(hr_, text="Ignore all of these", variable=v0, bg=PANEL, fg="#666",
+                                         activebackground=PANEL, selectcolor=PANEL, command=all_ok)
+                    cb_.pack(side="right")                           # the heading's own row, not one of its own
+                    tooltip(cb_, "Tick every one below, so none of them is listed. Untick to bring them all "
+                                 "back.")
                 tk.Label(hr_, text=head_, bg=PANEL, fg="#555",
                          font=("TkDefaultFont", 10, "bold")).pack(side="left")
                 if note_:
-                    tk.Label(inner_, text=note_, bg=PANEL, fg="#777", wraplength=900,
+                    tk.Label(inner_, text=note_, bg=PANEL, fg="#777", wraplength=1700,
                              justify="left").pack(anchor="w", padx=14)
                 for r2_, s2_ in sorted(rows_, key=lambda t: -len(t[1]))[:60]:
                     one_row(r2_, s2_)
