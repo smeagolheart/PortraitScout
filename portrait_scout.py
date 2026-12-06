@@ -9561,6 +9561,29 @@ def run_gui() -> None:
         _a, _f, crowd_, doing_ = copy_lists()
         return bool(crowd_ or doing_)
 
+    def fade_row(btn: object, lab: object, note: object, on_: object, off_: object) -> None:
+        """Hang Ignore on a button without drawing the list again.
+
+        Going down sixty rows, every Ignore threw the list away and built it afresh: the page jumped back to
+        where the list began and a second went by. The row greys where it stands instead, the button becomes
+        Restore, and it moves to Settled the next time the list is drawn for its own reasons. The counts at
+        the top still follow, because show_lost writes those without drawing anything.
+
+        on_ and off_ do the ignoring and the un-ignoring; this only shows it."""
+        gone = {"on": False}
+
+        def flip() -> None:
+            gone["on"] = not gone["on"]
+            (on_ if gone["on"] else off_)()
+            try:
+                lab.configure(fg="#aaa" if gone["on"] else "#1a5fb4")        # type: ignore[attr-defined]
+                note.configure(text="  - ignored" if gone["on"] else "")     # type: ignore[attr-defined]
+                btn.configure(text="Restore" if gone["on"] else "Ignore")    # type: ignore[attr-defined]
+            except tk.TclError:
+                return                                               # the row went with a redraw of its own
+            show_lost()                                              # the counts, without drawing the list
+        btn.configure(command=flip)                                  # type: ignore[attr-defined]
+
     def build_copies(inner_: object) -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
@@ -9607,11 +9630,23 @@ def run_gui() -> None:
                 tk.Label(row_, text=f"  - stands {len(sp_)} times, {where_}; "
                                     f"{lines_} line{'' if lines_ == 1 else 's'} of dialogue", bg=CARD,
                          fg="#666").pack(side="left")
-                if want_:
-                    tk.Label(row_, text=f"   {want_ - got_} of {want_} copies still want a picture",
-                             bg=CARD, fg="#8a6d00", font=("TkDefaultFont", 9, "bold")).pack(side="left")
+                want_lab = tk.Label(row_, text="", bg=CARD, fg="#8a6d00",
+                                    font=("TkDefaultFont", 9, "bold"))
+                want_lab.pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
-                again = lambda: (state.get("fix_redraw") or (lambda: None))()   # noqa: E731
+
+                def set_n(k_: int, rr: dict = r_, v_: tk.StringVar = n_v, lab_: object = want_lab) -> None:
+                    """How many copies, written where it stands. No redraw: going down a long list, a page
+                    that jumps back to the top on every button is worse than a row that waits to move."""
+                    k_ = max(0, min(k_, len(clone_spots(rr)) - 1))
+                    set_clones(rr, k_)
+                    v_.set(str(k_))
+                    short_ = k_ - len(clones_for(rr))
+                    lab_.configure(text=f"   {short_} of {k_} copies still want a picture"   # type: ignore[attr-defined]
+                                        if short_ > 0 else
+                                        (f"   {k_} copies, each with a picture" if k_ else ""))
+                    show_lost()                                      # the counts, without drawing the list
+                set_n(clones_wanted(r_))
                 if clones_wanted(r_):                                # where to go and give them their faces
                     go_ = ttk.Button(row_, text="Fill in", width=7,
                                      command=lambda t=nm3_: (search_var.set(t), view_var.set("gallery"),
@@ -9625,24 +9660,26 @@ def run_gui() -> None:
                 pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
                 tooltip(pk_, "Show the picture proposed for this creature.")
-                ci_ = ttk.Button(row_, text="Ignore", width=7,       # between All and View, as the rest are:
-                                 command=lambda rr=r_: (ok_set(f"copy:{rowkey(rr)}", True),   # a tick showing
-                                                        (state.get("fix_redraw")             # a state nothing
-                                                         or (lambda: None))()))               # else showed
+                ci_ = ttk.Button(row_, text="Ignore", width=8)      # between All and View, as the rest are
                 ci_.pack(side="right", padx=(10, 0))
-                tooltip(ci_, "Leave this creature out of the list. It goes down to Settled, where it can be "
-                             "brought back.")
+                ign_note = tk.Label(row_, text="", bg=CARD, fg="#888")
+                ign_note.pack(side="left")
+                fade_row(ci_, nl_, ign_note,
+                         lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, True),
+                         lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, False))
+                tooltip(ci_, "Leave this creature out of the list. It greys where it is, so the page does not "
+                             "jump, and goes down to Settled next time the list is drawn.")
                 all_b = ttk.Button(row_, text="All", width=4,
-                                   command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), again()))
+                                   command=lambda k=len(sp_): set_n(k - 1))
                 all_b.pack(side="right", padx=(6, 0))
                 tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
                                "first, which keeps the one the game has.")
                 none_b = ttk.Button(row_, text="None", width=5,
-                                    command=lambda rr=r_: (set_clones(rr, 0), again()))
+                                    command=lambda: set_n(0))
                 none_b.pack(side="right", padx=(6, 0))
                 tooltip(none_b, "Leave this creature as the game has it.")
                 sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
-                                     command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
+                                     command=lambda v=n_v: set_n(int(v.get() or 0)))
                 sp_box.pack(side="right")
                 tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
@@ -9722,12 +9759,15 @@ def run_gui() -> None:
             name_of = {rowkey(o): str(o.get("name") or "") for o in all_rows()}
             def tick(parent: object, key: str, kind: str = "") -> None:
                 """Ignore: I have looked at this one and I do not mind it. A button, as the rest of the row
-                is - a tick box that only ever goes one way was showing a state nothing else showed."""
-                cb_ = ttk.Button(parent, text="Ignore", width=7,
-                                 command=lambda: (ok_set(key, True), update_prop_label(), redraw()))
+                is - a tick box that only ever goes one way was showing a state nothing else showed - and it
+                greys the card where it stands rather than drawing the whole tab again."""
+                cb_ = ttk.Button(parent, text="Ignore", width=8)
                 cb_.pack(side="right")
-                tooltip(cb_, "Leave this one as it is and stop counting it. It goes down to Settled, where "
-                             "Restore brings it back.")
+                note_ = tk.Label(parent, text="", bg=CARD, fg="#888")
+                note_.pack(side="left")
+                fade_row(cb_, note_, note_, lambda: ok_set(key, True), lambda: ok_set(key, False))
+                tooltip(cb_, "Leave this one as it is and stop counting it. It greys where it is, so the page "
+                             "does not jump, and goes down to Settled next time the tab is drawn.")
             same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
             lost = {k_: v_ for k_, v_ in lost.items() if not is_ok(f"lost:{k_}", "lost")}
             clash = {c_: v_ for c_, v_ in clash.items() if not is_ok(f"clash:{c_}", "clash")}
