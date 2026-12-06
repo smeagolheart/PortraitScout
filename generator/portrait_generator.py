@@ -1690,7 +1690,13 @@ def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, bea
     #                                                                  a photo's pale shirt blurred in came back as
     #                                                                  a washed-out smear beside the shoulders
     sc = im.crop((w // 3, max(0, yb - 40), 2 * w // 3, max(1, yb - 5))).resize((1, 1), Image.BOX).getpixel((0, 0))
-    sc = tuple(int(v * 0.6) for v in sc)                             # the collar's color, darker
+    sc = tuple(int(v * 0.75) for v in sc)                            # the collar's color, darker - but not so
+    if sum(sc) / 3 < 70:                                             # dark that the whole lower half of the
+        lift = 70 / max(1.0, sum(sc) / 3)                            # picture is one near-black field with
+        sc = tuple(min(255, int(v * lift)) for v in sc)              # nothing in it for the painting to take
+    #                                                                  hold of. Photographed collars run from
+    #                                                                  39 to 108 of 255 before this, and the
+    #                                                                  body's own shading darkens it again
     if bare:                                                         # a bare chest: skin, from the chin down
         sc = im.crop((int(0.46 * w), int(eye_y + 0.06 * w * scale), int(0.54 * w), int(eye_y + 0.13 * w * scale))
                      ).resize((1, 1), Image.BOX).getpixel((0, 0))
