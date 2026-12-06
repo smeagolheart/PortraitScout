@@ -1189,9 +1189,14 @@ def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
 
 def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[float, int, float]]:
     """(strength, steps, blur) for a monster with a face like a person's - an orc, ogre, goblin, hobgoblin,
-    xvart - started from the bank: the face blurred, so its shape, set and light carry over and not a person's
-    features, painted further and longer than a person's. None for anything else (a person, a beast, the
-    undead, a kobold's snout)."""
+    xvart - started from the bank. None for anything else (a person, a beast, the undead, a kobold's snout).
+
+    Painted at a person's own strength and steps unless the settings say otherwise. It used to be painted
+    harder and longer, on the grounds that a photograph's features had no business on an orc - but a harder
+    paint does not keep the face's shape, it loses it, and what came back was one orc nine times over however
+    much the words around it varied. Nine faces in gives nine faces out. The second pass (monster_edit) is
+    what makes each of them an orc, and it is told to keep the face it was given. A hulk - a head sunk between
+    massive shoulders - is still repainted hard, because the frame itself has to change."""
     low = re.sub(r"\bnot (?:a |an |of a )?[\w-]+|\b[\w]+-like\b|\bpig snout\b|\bon (?:his|her|its|the) skull\b", "", str(text or "").lower())   # "not a kobold",
     #                                                                  "a snout-like nose": no kobold, no snout
     rc = str(race or "").lower()
@@ -1206,10 +1211,14 @@ def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[fl
         return None
     hulk = bool(re.search(r"\bsmall head sunk\b|\bmassive hunched shoulders\b", low))
     try:
-        return (max(0.3, min(1.0, float(m.get("hulk_strength" if hulk else "strength", 0.85 if hulk else 0.74)))),
-                max(1, min(60, int(m.get("steps", 8)))), max(0.0, float(m.get("blur", 0))), hulk)
+        return (max(0.3, min(1.0, float(m.get("hulk_strength" if hulk else "strength",
+                                              0.85 if hulk else bank_strength(settings))))),
+                max(1, min(60, int(m.get("hulk_steps" if hulk else "steps",
+                                         8 if hulk else bank_steps(settings))))),
+                max(0.0, float(m.get("blur", 0))), hulk)
     except (TypeError, ValueError):
-        return (0.85 if hulk else 0.74), 8, 0.0, hulk
+        return ((0.85 if hulk else bank_strength(settings)),
+                8 if hulk else bank_steps(settings), 0.0, hulk)
 
 
 _EDIT_SKIN = {"half-ogre": "sallow olive skin", "orc": "green skin", "orog": "dull reddish-orange skin", "hobgoblin": "dark reddish-brown skin", "goblin": "sallow yellow-green skin", "xvart": "bright blue skin", "githyanki": "jaundiced yellow skin"}

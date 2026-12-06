@@ -14,7 +14,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "generator"))
 import portrait_scout as ps
+import portrait_generator as pg
 
 # ---------------------------------------------------------------- CRE constants
 class TestCreConstants(unittest.TestCase):
@@ -327,3 +329,27 @@ class CropsAreNotCandidates(unittest.TestCase):
     def test_a_longer_name_is_not_a_cut_of_a_shorter_one(self):
         self.assertEqual(self.names("Soldier_c2.png", "Soldier_c22.bmp"),
                          ["Soldier_c2.png", "Soldier_c22.bmp"])
+
+
+class MonstersStartFromTheBankLikePeople(unittest.TestCase):
+    """An orc painted harder than a person loses the bank face rather than keeping its shape, and nine
+    different faces came back as one orc. A hulk is still repainted hard: its frame has to change."""
+
+    S = {"face_bank": {"strength": 0.68, "steps": 6,
+                       "monster": {"blur": 0, "hulk_strength": 0.85, "edit": 0.85}}}
+
+    def test_an_orc_gets_a_persons_strength_and_steps(self):
+        self.assertEqual(pg.bank_monster(self.S, "male orc, green skin", "orc")[:2], (0.68, 6))
+
+    def test_a_hulk_is_still_repainted_hard(self):
+        got = pg.bank_monster(self.S, "a small head sunk low between massive hunched shoulders", "ogre")
+        self.assertEqual(got[:2], (0.85, 8))
+        self.assertTrue(got[3])
+
+    def test_the_settings_can_still_say_otherwise(self):
+        s = {"face_bank": {"strength": 0.68, "steps": 6, "monster": {"strength": 0.74, "steps": 8}}}
+        self.assertEqual(pg.bank_monster(s, "male orc", "orc")[:2], (0.74, 8))
+
+    def test_people_and_beasts_are_not_monsters(self):
+        self.assertIsNone(pg.bank_monster(self.S, "male human, a beard", "human"))
+        self.assertIsNone(pg.bank_monster(self.S, "a kobold with a snout", "kobold"))
