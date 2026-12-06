@@ -8790,6 +8790,11 @@ def run_gui() -> None:
             return True
         if k in off_:
             return False
+        if int(r.get("lines") or 0) > int(st.get("split_lines", 10)):
+            return False                                             # a long conversation is one person with a
+            #                                                          creature file per chapter - Oswald has
+            #                                                          three and 86 lines - not a bunch of
+            #                                                          different creatures sharing a greeting
         return cre_spread(r)[0]
 
     def clones_of(r: dict) -> Tuple[Optional[dict], int]:
@@ -13864,11 +13869,17 @@ def run_gui() -> None:
         if woke:
             st.setdefault("declone", {})[res["mod"]] = now_split + woke   # type: ignore[index]
         handed = 0                                                   # a bunch already taken apart: every creature
-        for b in bunches:                                            # of it keeps the picture the bunch had
-            bk = rowkey(b)
-            if bk in props and (bk in set(now_split) | woke_set or is_split(b)):   # a bunch listed apart of
+        for b in bunches:                                            # of it keeps the picture the bunch had -
+            bk = rowkey(b)                                           # but only those it suits. The picture was
+            if bk in props and (bk in set(now_split) | woke_set or is_split(b)):   # painted for one of them, and
+                was_ = made_from(Path(str(props.get(bk) or "")).name).upper()      # a fire troll's face has no
+                src_ = next((q for q in (b.get("parts") or [])                     # business on the dread orc
+                             if str(q.get("one_cre") or "").upper() == was_), None) if was_ else None
                 for p_ in b["parts"]:
                     pk_ = rowkey(p_)
+                    if src_ and (p_.get("race"), p_.get("sex"), p_.get("anim")) \
+                            != (src_.get("race"), src_.get("sex"), src_.get("anim")):
+                        continue
                     if pk_ and pk_ not in props:
                         props[pk_] = props[bk]
                         handed += 1
