@@ -3328,6 +3328,20 @@ def plain_of(path: str) -> Path:
                  if x.is_file()), q)
 
 
+def drop_crops(paths: Iterable[Path]) -> List[Path]:
+    """The pictures themselves, without the game-size .bmp cuts made from them.
+
+    "Use this" cuts a 169x266 .bmp out of the picture and names it after it, so a creature worked on twice has
+    four files for two pictures - and the candidate list showed all four, the same face twice over under
+    "656x1025" and again under "game portrait 169x266". A .bmp belongs to a picture when its name begins with
+    that picture's name; one that belongs to nothing (brought in by hand, cut by something else) is a picture
+    in its own right and stays. So does a touched-up cut, which is work of its own."""
+    plain = {q.stem for q in paths if q.suffix.lower() != ".bmp"}
+    return [q for q in paths
+            if q.suffix.lower() != ".bmp" or q.stem.endswith(("_touch", "_ghost", "_skin"))
+            or not any(q.stem.startswith(s + "_") for s in plain)]
+
+
 _TIP_NOW: Dict[str, object] = {"win": None}
 
 
@@ -12712,7 +12726,7 @@ def run_gui() -> None:
             found = {q for pat in (f"{stem}_c*", f"{stem}_f*", f"{stem}_gnow_*",   # game's own (_gnow_),
                                    f"{stem}_e*", f"{stem}_p*")       # edited (_e) and from the pool (_p)
                      for q in folder.glob(pat) if q.is_file() and q.suffix.lower() in pics}
-            old = sorted(found, key=lambda q: q.stat().st_mtime)[-12:]
+            old = sorted(drop_crops(found), key=lambda q: q.stat().st_mtime)[-12:]
             src0 = prop_shown()                                      # what is proposed now, first of all
             if src0:
                 old = [Path(src0)] + [q for q in old if os.path.normcase(str(q)) != os.path.normcase(src0)]

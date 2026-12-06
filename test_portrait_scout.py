@@ -302,3 +302,28 @@ class SpotsAreDeduped(unittest.TestCase):
              mock.patch.object(ps, "area_names", lambda *a, **k: {}):
             ps.add_areas(rows, None, None)
         self.assertEqual(rows[0]["spots"], {})       # one place twice over is one place: nothing to copy
+
+
+class CropsAreNotCandidates(unittest.TestCase):
+    """"Use this" cuts a game-size .bmp out of a picture and names it after it. Both turned up in the candidate
+    list, so every picture worked on showed twice - once full size, once as "game portrait 169x266"."""
+
+    def names(self, *n):
+        return sorted(q.name for q in ps.drop_crops([Path(x) for x in n]))
+
+    def test_the_cut_goes_and_the_picture_stays(self):
+        self.assertEqual(
+            self.names("Soldier_c2_1.png", "Soldier_c2_1_169x266_z10_m0_6.bmp"),
+            ["Soldier_c2_1.png"])
+
+    def test_a_bmp_of_its_own_stays(self):
+        self.assertEqual(self.names("Soldier_f1.bmp"), ["Soldier_f1.bmp"])
+
+    def test_a_touched_up_cut_is_work_of_its_own(self):
+        self.assertEqual(
+            self.names("Soldier_c2_1.png", "Soldier_c2_1_169x266_z10_m0_6_touch.bmp"),
+            ["Soldier_c2_1.png", "Soldier_c2_1_169x266_z10_m0_6_touch.bmp"])
+
+    def test_a_longer_name_is_not_a_cut_of_a_shorter_one(self):
+        self.assertEqual(self.names("Soldier_c2.png", "Soldier_c22.bmp"),
+                         ["Soldier_c2.png", "Soldier_c22.bmp"])
