@@ -9448,23 +9448,38 @@ def run_gui() -> None:
         view_var.set("fix")
         show_view()
 
+    def copy_lists() -> Tuple[List[Tuple[dict, List[Tuple[str, int, int, str]]]],
+                              List[Tuple[str, str, str]],
+                              List[Tuple[dict, List[Tuple[str, int, int, str]]]]]:
+        """(every creature the copies list covers, those done with, those still waiting on an answer).
+
+        A creature belongs here when it has a picture and its one creature file stands in more than one place.
+        It is done with once it is ticked away, or once every copy asked for has a picture of its own. A copy
+        itself never belongs: it gets a creature file of its own at export, so it stands in one place."""
+        all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
+                if rowkey(r_) in props and not r_.get("one_spot") and len(clone_spots(r_)) > 1]
+        fin: List[Tuple[str, str, str]] = []
+        crowd: List[Tuple[dict, List[Tuple[str, int, int, str]]]] = []
+        for t_ in all_:
+            if is_ok(f"copy:{rowkey(t_[0])}"):
+                continue
+            want_ = clones_wanted(t_[0])
+            if want_ and len(clones_for(t_[0])) >= want_:            # every copy has a picture: done with
+                fin.append((rowkey(t_[0]), str(t_[0].get("name") or ""),
+                            f"{want_} copies, each with a picture of its own"))
+            else:
+                crowd.append(t_)
+        return all_, fin, crowd
+
+    def copies_left() -> bool:
+        """Whether the copies list still has a row waiting on an answer."""
+        return bool(copy_lists()[2])
+
     def build_copies(inner_: object) -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
         def redraw() -> None:
-            all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
-                    if rowkey(r_) in props and not r_.get("one_spot")   # a copy is the answer, not the question:
-                    and len(clone_spots(r_)) > 1]                       # it gets a file of its own at export
-            fin, crowd = [], []
-            for t_ in all_:
-                if is_ok(f"copy:{rowkey(t_[0])}"):
-                    continue
-                want_ = clones_wanted(t_[0])
-                if want_ and len(clones_for(t_[0])) >= want_:        # every copy has a picture: done with
-                    fin.append((rowkey(t_[0]), str(t_[0].get("name") or ""),
-                                f"{want_} copies, each with a picture of its own"))
-                else:
-                    crowd.append(t_)
+            all_, fin, crowd = copy_lists()
             state["copy_done"] = fin
             if all_:
                 hd_ = tk.Frame(inner_, bg=PANEL)
@@ -9628,7 +9643,10 @@ def run_gui() -> None:
             elif not props:
                 tk.Label(inner, text="Nothing to do: no portraits proposed yet.", bg=PANEL,
                          fg="#555", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
-            elif not lost and not clash and not mixed:
+            elif not lost and not clash and not mixed and not copies_left():
+                #                                                      not while the copies list still has rows
+                #                                                      waiting on an answer: an all-clear over a
+                #                                                      page of them reads as a contradiction
                 tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
                          fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
             mixed_ = [c_ for c_ in clash if not same_[c_]]
