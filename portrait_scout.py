@@ -11519,6 +11519,37 @@ def run_gui() -> None:
 
         restyle = {"path": "", "k": 0.75}                             # Generate starts from this picture
 
+        gen_q: List[Tuple[str, Callable[[], None]]] = []             # what is waiting for the engine
+        gen_busy: Dict[str, object] = {"on": False, "what": ""}
+
+        def queue_job(what: str, fn: Callable[[], None]) -> None:
+            """Put a piece of work to the engine in line behind whatever it is already doing.
+
+            Asking for a change while twelve candidates were being painted used to start a second run against
+            the same engine, and the two walked over each other: the change came back on more pictures than
+            were asked for, and words from the run before it turned up in them."""
+            gen_q.append((what, fn))
+            if gen_busy["on"]:
+                gstat.set(f"{gstat.get()}  (waiting: {what})" if gstat.get() else f"Waiting: {what}")
+            pump_jobs()
+
+        def pump_jobs() -> None:
+            if gen_busy["on"] or not gen_q:
+                return
+            what, fn = gen_q.pop(0)
+            gen_busy["on"], gen_busy["what"] = True, what
+
+            def wrap() -> None:
+                try:
+                    fn()
+                finally:
+                    gen_busy["on"], gen_busy["what"] = False, ""
+                    try:
+                        root.after(0, pump_jobs)
+                    except tk.TclError:
+                        pass
+            threading.Thread(target=wrap, daemon=True).start()
+
         def restyle_from(path: str, k: float = 0.0) -> None:
             restyle.update(path=path, k=k)
             p_guard["on"] = True                                     # Start from shows it, and its number is the
@@ -11538,10 +11569,10 @@ def run_gui() -> None:
             As many new candidates as Candidates says, each a little different."""
             if not hasattr(pg, "edit_prompt"):
                 return
-            try:
-                n_ = max(1, min(max_c, int(count_var.get())))
-            except (tk.TclError, ValueError):
-                n_ = 1
+            try:                                                 # a change wants a couple to choose between,
+                n_ = max(1, min(max_c, int(st.get("edit_count") or 2)))   # not a whole batch of the same change
+            except (TypeError, ValueError):
+                n_ = 2
             try:
                 data_ = Path(path).read_bytes()
             except OSError as e_:
@@ -11550,7 +11581,15 @@ def run_gui() -> None:
             prompt_ = pg.edit_prompt(gs, expression, change)          # type: ignore[attr-defined]
             eng = get_engine()
             gstat.set(f"{Path(path).name}: {expression.lower() if expression else change}...")
-            gen_btn.config(state="disabled", bg="#7fae8d")
+
+            def stop_edit() -> None:
+                gen_btn.config(state="disabled", text="Stopping...", bg="#9bbfa6")
+                gstat.set("Stopping after this one...")
+                threading.Thread(target=getattr(eng, "cancel", lambda: None), daemon=True).start()
+            if hasattr(eng, "cancel"):                               # a change can be stopped like a batch can
+                gen_btn.config(text="Stop", bg="#b5452f", activebackground="#8f3524", command=stop_edit)
+            else:
+                gen_btn.config(state="disabled", bg="#7fae8d")
 
             def work() -> None:
                 try:
@@ -11565,7 +11604,7 @@ def run_gui() -> None:
                     root.after(0, done, "")
                 except Exception as e_:  # noqa: BLE001 - the engine's messages are meant for the user
                     root.after(0, done, str(e_) or e_.__class__.__name__)
-            threading.Thread(target=work, daemon=True).start()
+            queue_job(expression.lower() if expression else change, work)
 
         def edit_ask(path: str) -> None:
             """What to change, in words, and how strongly."""
@@ -11583,6 +11622,12 @@ def run_gui() -> None:
             w_.after(60, lambda: (en_.focus_set(), en_.select_range(0, "end")))   # after Esc's own focus grab
             row_ = ttk.Frame(f_)
             row_.pack(fill="x")
+            ttk.Label(row_, text="How many:").pack(side="left")      # a couple to choose between, not a batch
+            nv_ = tk.StringVar(value=str(int(st.get("edit_count") or 2)))
+            ne_ = ttk.Spinbox(row_, from_=1, to=max_c, width=4, textvariable=nv_)
+            ne_.pack(side="left", padx=(4, 18))
+            tooltip(ne_, "How many of this change to paint. Kept for next time; it is its own number, not the "
+                         "Candidates beside Generate.")
             ttk.Label(row_, text="Strength:").pack(side="left")
             kv_ = tk.DoubleVar(value=float(st.get("edit_strength") or 1.0))
             kl_ = ttk.Label(row_, text="", width=5)
@@ -11610,6 +11655,10 @@ def run_gui() -> None:
                 if not t_:
                     return
                 k_ = round(max(0.5, min(1.0, float(kv_.get()))), 2)
+                try:
+                    st["edit_count"] = max(1, min(max_c, int(nv_.get())))
+                except (tk.TclError, ValueError):
+                    st["edit_count"] = 2
                 st["edit_last"], st["edit_strength"] = t_, k_
                 save_settings(st)
                 w_.destroy()
@@ -12107,7 +12156,7 @@ def run_gui() -> None:
                     root.after(0, done, "")
                 except Exception as e:  # noqa: BLE001 - GeneratorError texts are meant for the user
                     root.after(0, done, str(e) or e.__class__.__name__)
-            threading.Thread(target=work, daemon=True).start()
+            queue_job(f"{n} more", work)
         gen_btn.config(command=run)
         share_btn = ttk.Button(bar, text="Use for others...",
                                command=lambda: share_portrait(r, dlg, after if callable(after) else None))
