@@ -10435,10 +10435,20 @@ def run_gui() -> None:
                     at_ = next((i_ for i_, o_ in enumerate(rows_) if rowkey(o_) == key), -1)
                 return rows_, at_
 
-            all_, at0_ = gal_at()                                    # the list as it was when this one opened:
-            #   held, not looked up again. With the No portrait filter on, proposing a picture takes the
-            #   creature out of the gallery - and out from under its own feet, so Next had nowhere to count
-            #   from and did nothing. Walking the list you started down is what was wanted anyway.
+            #   The walk, carried from creature to creature rather than looked up again each time. With the
+            #   No portrait filter on, every picture proposed takes that creature out of the gallery: look the
+            #   list up afresh and the one just done has gone, so Next had nowhere to count from, and after a
+            #   step Back pointed at nothing. Held, the list is the one you set out down, and you can walk
+            #   back along it past everything you have just given a face to. Kept as keys, so it still means
+            #   the same creatures after an Analyze.
+            walk_ = state.get("gen_walk")
+            if (isinstance(walk_, tuple) and len(walk_) == 2 and walk_[0]
+                    and 0 <= walk_[1] < len(walk_[0]) and walk_[0][walk_[1]] == key):
+                keys_, at0_ = walk_                                  # the arrow that brought us here
+            else:
+                rows0_, at0_ = gal_at()                              # opened from the gallery: start a walk
+                keys_ = [rowkey(o_) for o_ in rows0_]
+            state["gen_walk"] = (keys_, at0_)
 
             def gal_step(d_: int) -> None:
                 """On to the next creature, or back to the one before, without going by way of the gallery -
@@ -10448,19 +10458,27 @@ def run_gui() -> None:
                 creature: the binding outlives the window it was made in."""
                 if view_var.get() != "generate" or state.get("gen_row") is not r:
                     return
-                if 0 <= at0_ + d_ < len(all_) and at0_ >= 0:
-                    open_propose(all_[at0_ + d_], after, parent)
+                to_ = at0_ + d_
+                if not (at0_ >= 0 and 0 <= to_ < len(keys_)):
+                    return
+                live_ = {rowkey(o_): o_ for o_ in all_rows()}        # the creature that key stands for now
+                nxt_ = live_.get(keys_[to_])
+                if nxt_ is None:                                     # gone since: an Analyze that split or
+                    return                                           # merged it, or a copy no longer asked for
+                state["gen_walk"] = (keys_, to_)
+                open_propose(nxt_, after, parent)
             nx_ = ttk.Button(head_, text="▶", width=3, command=lambda: gal_step(1),
-                             state="normal" if 0 <= at0_ < len(all_) - 1 else "disabled")
+                             state="normal" if 0 <= at0_ < len(keys_) - 1 else "disabled")
             nx_.pack(side="right")                                   # packed right first, so it sits outermost
             pv_ = ttk.Button(head_, text="◀", width=3, command=lambda: gal_step(-1),
                              state="normal" if at0_ > 0 else "disabled")
             pv_.pack(side="right", padx=(0, 2))
             if at0_ >= 0:
-                ttk.Label(head_, text=f"{at0_ + 1} of {len(all_)}  ",
+                ttk.Label(head_, text=f"{at0_ + 1} of {len(keys_)}  ",
                           foreground="#888").pack(side="right", padx=(10, 0))
-            tooltip(nx_, "The next creature in the gallery, without going back to it. Alt+Right does the same.")
-            tooltip(pv_, "The creature before this one in the gallery. Alt+Left does the same.")
+            tooltip(nx_, "The next creature along, without going back to the gallery. The list is the one "
+                         "you opened on, so a filter dropping this one does not break the walk. Alt+Right.")
+            tooltip(pv_, "Back to the creature before this one on that same list. Alt+Left.")
             dlg.bind_all("<Alt-Right>", lambda e: gal_step(1), add=False)
             dlg.bind_all("<Alt-Left>", lambda e: gal_step(-1), add=False)
         nm_lab = ttk.Label(head_, text=r["name"], font=("TkDefaultFont", 11, "bold"),
