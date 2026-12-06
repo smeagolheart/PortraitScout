@@ -9613,6 +9613,9 @@ def run_gui() -> None:
                     go_.pack(side="right", padx=(10, 0))
                     tooltip(go_, "Find this creature and its copies in the gallery, where each can be proposed "
                                  "for like any other. The copies are named \u201c(copy 2)\u201d and so on.")
+                pp_ = ttk.Button(row_, text="Propose", width=8, command=lambda rr=r_: open_propose(rr))
+                pp_.pack(side="right", padx=(10, 0))                 # packed first, so it sits right of View
+                tooltip(pp_, "Open this creature on the Propose tab.")
                 pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
                 tooltip(pk_, "Show the picture proposed for this creature.")
@@ -9682,6 +9685,10 @@ def run_gui() -> None:
                 draw()
             finally:
                 state["fix_busy"] = False
+            wheel_over(inner, can)                                   # Tk sends the wheel to the one widget
+            #                                                          under the pointer, and the cards cover
+            #                                                          the canvas it was bound to, so over a
+            #                                                          card it did nothing at all
             tab_fix.after(30, state.get("fix_fit") or (lambda: None))
 
         def draw() -> None:
@@ -9838,6 +9845,9 @@ def run_gui() -> None:
                 n_ = len(r_.get("parts") or [])
                 tk.Label(row_, text=f"  - one picture for {n_} creatures that are not alike",
                          bg=CARD, fg="#8a6d00").pack(side="left")
+                pp2_ = ttk.Button(row_, text="Propose", width=8, command=lambda rr=r_: open_propose(rr))
+                pp2_.pack(side="right", padx=(10, 0))
+                tooltip(pp2_, "Open this creature on the Propose tab.")
                 pk2_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk2_.pack(side="right", padx=(10, 0))
                 tooltip(pk2_, "Show the picture proposed for this creature.")
