@@ -9489,9 +9489,22 @@ def run_gui() -> None:
         can = tk.Canvas(tab_fix, bg=PANEL, highlightthickness=0)
         bar_ = ttk.Scrollbar(tab_fix, orient="vertical", command=can.yview)
         inner = tk.Frame(can, bg=PANEL)
-        inner.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
         hold = can.create_window((0, 0), window=inner, anchor="nw")
-        can.bind("<Configure>", lambda e: can.itemconfigure(hold, width=e.width))   # cards out to the right edge
+
+        def fit(_e: object = None) -> None:
+            """The cards out to the right edge, and no scrolling when there is nothing to scroll: the region
+            was last measured when the tab was full, so an empty tab still slid about."""
+            can.itemconfigure(hold, width=can.winfo_width())
+            can.configure(scrollregion=(0, 0, can.winfo_width(), inner.winfo_reqheight()))
+            if inner.winfo_reqheight() <= can.winfo_height():
+                can.yview_moveto(0)
+                if bar_.winfo_ismapped():
+                    bar_.pack_forget()
+            elif not bar_.winfo_ismapped():
+                bar_.pack(side="right", fill="y")
+        inner.bind("<Configure>", fit)
+        can.bind("<Configure>", fit)
+        state["fix_fit"] = fit
         can.configure(yscrollcommand=bar_.set)
         can.pack(side="left", fill="both", expand=True)
         bar_.pack(side="right", fill="y")
@@ -9507,6 +9520,7 @@ def run_gui() -> None:
                 draw()
             finally:
                 state["fix_busy"] = False
+            tab_fix.after(30, state.get("fix_fit") or (lambda: None))
 
         def draw() -> None:
             for w_ in inner.winfo_children():
@@ -9539,7 +9553,13 @@ def run_gui() -> None:
                 b0 = ttk.Button(top_, text="Count these again",
                                 command=lambda: (ok_set("mixed:*", False), update_prop_label(), redraw()))
                 b0.pack(side="right")
-            if not lost and not clash and not mixed:
+            if not state["res"]:
+                tk.Label(inner, text="Nothing to do yet - pick a mod folder and press Analyze.", bg=PANEL,
+                         fg="#555", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
+            elif not props:
+                tk.Label(inner, text="Nothing to do: no portraits proposed yet.", bg=PANEL,
+                         fg="#555", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
+            elif not lost and not clash and not mixed:
                 tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
                          fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
             mixed_ = [c_ for c_ in clash if not same_[c_]]
@@ -9733,6 +9753,7 @@ def run_gui() -> None:
             #                                                          be sharing a face
         redraw()
         state["fix_redraw"] = redraw
+        tab_fix.after(50, fit)                                       # once Tk has worked out how tall it all is
 
     def show_problems() -> None:
         view_var.set("fix")
