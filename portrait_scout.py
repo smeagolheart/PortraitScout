@@ -9184,6 +9184,24 @@ def run_gui() -> None:
                 claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[k_], k_))
         return {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_, _k in v}) > 1}
 
+    def declone_helps(r: dict, cre: str) -> bool:
+        """Whether listing this bunch one creature at a time would end a clash over this creature file.
+
+        Only in one case: the picture the bunch holds was painted for one of its creatures, and the one that
+        wants this file does not look like that one - so the split leaves it with no picture and the claim goes
+        with it. Where they look alike the picture is handed to both and the clash stands, which is why the
+        button is not offered then."""
+        parts = r.get("parts") or []
+        if len(parts) < 2 or is_split(r):
+            return False
+        mine = next((p_ for p_ in parts if str(p_.get("one_cre") or "").upper() == str(cre).upper()), None)
+        was_ = made_from(Path(str(props.get(rowkey(r)) or "")).name).upper()
+        src_ = next((p_ for p_ in parts if str(p_.get("one_cre") or "").upper() == was_), None) if was_ else None
+        if mine is None or src_ is None:
+            return False
+        return (mine.get("race"), mine.get("sex"), mine.get("anim")) \
+            != (src_.get("race"), src_.get("sex"), src_.get("anim"))
+
     def clash_same(cre: str, who: List[Tuple[str, str, str]]) -> bool:
         """Whether everybody wanting this creature file would paint the same creature. One creature that speaks
         in two conversations is nobody's problem - either picture suits it. Two rows that would paint different
@@ -9367,8 +9385,8 @@ def run_gui() -> None:
                     tooltip(use, "Point every creature wanting this creature file at this picture.")
                 rows_ = {rowkey(o): o for o in all_rows()}            # ... or neither: make room for both
                 more_ = tk.Frame(card, bg=CARD)
-                bunch_ = next((rows_[k_] for _n, _p, k_ in who
-                               if k_ in rows_ and rows_[k_].get("parts") and not is_split(rows_[k_])), None)
+                bunch_ = next((rows_[k_] for _n, _p, k_ in who if k_ in rows_
+                               and declone_helps(rows_[k_], cre)), None)
                 if bunch_ is not None:
                     b1_ = ttk.Button(more_, text="Declone",
                                      command=lambda rr=bunch_: (toggle_declone(rr), refresh_table_only(), redraw()))
