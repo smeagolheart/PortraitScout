@@ -9325,6 +9325,36 @@ def run_gui() -> None:
         st.setdefault("problems_ok", {})[str(res["mod"])] = lst      # type: ignore[index]
         save_settings(st)
 
+    def peek(r: dict) -> None:
+        """The picture proposed for this creature, as big as it goes, with Esc or Close to put it away."""
+        pp = str(props.get(rowkey(r)) or "")
+        if not (pp and os.path.isfile(pp)):
+            status.set(f"{r.get('name')} has no picture proposed.")
+            return
+        v = tk.Toplevel(root)
+        esc_closes(v)
+        v.title(f"{r.get('name')} - {Path(pp).name}")
+        keep: Dict[str, object] = {}
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(pp)
+            im.thumbnail((min(900, root.winfo_screenwidth() - 120), min(1100, root.winfo_screenheight() - 200)))
+            keep["img"] = ImageTk.PhotoImage(im)
+        except Exception:  # noqa: BLE001 - no Pillow: whatever tk can read, unscaled
+            try:
+                keep["img"] = tk.PhotoImage(file=pp)
+            except Exception:  # noqa: BLE001
+                keep["img"] = None
+        if keep.get("img") is None:
+            v.destroy()
+            status.set(f"{Path(pp).name} could not be shown.")
+            return
+        lab = tk.Label(v, image=keep["img"])                          # type: ignore[arg-type]
+        lab.image = keep["img"]                                       # type: ignore[attr-defined]
+        lab.pack(padx=8, pady=8)
+        ttk.Button(v, text="Close", command=v.destroy).pack(pady=(0, 8))
+        center_on(v, root)
+
     def done_map() -> Dict[str, str]:
         """Problems you have dealt with, and what you did: shown as settled rather than simply vanishing."""
         res = state["res"]
@@ -9437,6 +9467,9 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
+                pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
+                pk_.pack(side="right", padx=(10, 0))
+                tooltip(pk_, "Show the picture proposed for this creature.")
                 vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))
                 ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
                                      activebackground=CARD, selectcolor=CARD,
@@ -9457,7 +9490,8 @@ def run_gui() -> None:
         bar_ = ttk.Scrollbar(tab_fix, orient="vertical", command=can.yview)
         inner = tk.Frame(can, bg=PANEL)
         inner.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
-        can.create_window((0, 0), window=inner, anchor="nw")
+        hold = can.create_window((0, 0), window=inner, anchor="nw")
+        can.bind("<Configure>", lambda e: can.itemconfigure(hold, width=e.width))   # cards out to the right edge
         can.configure(yscrollcommand=bar_.set)
         can.pack(side="left", fill="both", expand=True)
         bar_.pack(side="right", fill="y")
@@ -9618,6 +9652,9 @@ def run_gui() -> None:
                 n_ = len(r_.get("parts") or [])
                 tk.Label(row_, text=f"  - one picture for {n_} creatures that are not alike",
                          bg=CARD, fg="#8a6d00").pack(side="left")
+                pk2_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
+                pk2_.pack(side="right", padx=(10, 0))
+                tooltip(pk2_, "Show the picture proposed for this creature.")
                 b_ = ttk.Button(row_, text="Declone",
                                 command=lambda rr=r_: (toggle_declone(rr),
                                                        done_note(f"mixed:{rowkey(rr)}",
