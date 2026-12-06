@@ -12350,6 +12350,7 @@ def run_gui() -> None:
             spr_p.pack_propagate(False)
             sprite_show(r, spr_p, size=(150, 200))
         spare_hold: List[object] = []
+        spare_pg: Dict[str, int] = {"n": 0}                          # which six of its own are showing
 
         def fill_spares() -> None:
             """Up to six spares made for a creature of the same race and sex, a new six each time."""
@@ -12369,16 +12370,33 @@ def run_gui() -> None:
                    and os.path.normcase(os.path.normpath(str(q))) not in taken_]
             if not lot:
                 return
-            lab_ = ttk.Label(spare_bar, text=f"Pool ({len(lot)}) - another six", foreground="#555", cursor="hand2")
+            mine_c = {str(c).upper() for c in (r.get("cre_list") or [])}
+            own = sorted([q for q in lot if made_from(q.name).upper() in mine_c],   # made for this very
+                         key=lambda q: -q.stat().st_mtime)                          # creature: newest first
+            seen_o = {str(q) for q in own}
+            rest = [q for q in lot if str(q) not in seen_o]
+            #   Generating twenty under one copy and then choosing one on each of the others is the way a crowd
+            #   gets twenty faces, so the ones made for this creature come first and in order, newest at the
+            #   front; the rest of the pool fills whatever room is left, six at a time as before.
+            lab_ = ttk.Label(spare_bar, foreground="#555", cursor="hand2",
+                             text=(f"Pool ({len(lot)}) - {len(own)} for this one" if own else
+                                   f"Pool ({len(lot)}) - another six"))
             lab_.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 2))
-            lab_.bind("<Button-1>", lambda e: fill_spares())
-            tooltip(lab_, f"Spare pictures made for a {' '.join(x for x in mine if x)}. Click one to add it to "
-                          "the candidates. Click here for another six.")
+            lab_.bind("<Button-1>", lambda e: (spare_pg.__setitem__("n", int(spare_pg.get("n", 0)) + 1),
+                                               fill_spares()))
+            tooltip(lab_, (f"{len(own)} spare picture(s) made for this creature, newest first, then others made "
+                           f"for a {' '.join(x for x in mine if x)}. " if own else
+                           f"Spare pictures made for a {' '.join(x for x in mine if x)}. ")
+                          + "Click one to add it to the candidates. Click here for another six.")
             try:
                 from PIL import Image, ImageTk
             except ImportError:
                 return
-            for n_, q in enumerate(random.sample(lot, min(6, len(lot)))):
+            if len(own) > 6:                                     # twenty made for it: six at a time, in turn,
+                pg_ = int(spare_pg.get("n", 0)) % max(1, -(-len(own) // 6))   # rather than the same six again
+                own = own[pg_ * 6:pg_ * 6 + 6] or own[:6]
+            show_ = own[:6] + (random.sample(rest, min(6 - len(own[:6]), len(rest))) if len(own) < 6 else [])
+            for n_, q in enumerate(show_):
                 try:
                     im_ = Image.open(q)
                     im_.thumbnail((66, 104))
@@ -12389,7 +12407,8 @@ def run_gui() -> None:
                 b_ = tk.Label(spare_bar, image=ph_, cursor="hand2", bd=1, relief="solid")
                 b_.grid(row=1 + n_ // 3, column=n_ % 3, padx=1, pady=1)
                 b_.bind("<Button-1>", lambda e, y=q: (take_image(str(y), came_from=str(y)), fill_spares()))
-                tooltip(b_, f"{made_for(q.name)}: click to add it to the candidates.")
+                tooltip(b_, f"{made_for(q.name)}: click to add it to the candidates."
+                            + ("  Made for this creature." if str(q) in seen_o else ""))
             mb_ = ttk.Button(spare_bar, text="More...", width=7, command=pick_spare)
             mb_.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(3, 0))
             tooltip(mb_, "All the spares, to pick from.")
