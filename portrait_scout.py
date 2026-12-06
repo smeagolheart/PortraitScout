@@ -9597,8 +9597,15 @@ def run_gui() -> None:
                 most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
                 got_ = len(clones_for(r_))
                 want_ = clones_wanted(r_)
-                tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
-                                    f"{int(r_.get('lines') or 0)} lines of dialogue", bg=CARD,
+                #   How crowded the worst area is, said in English at both ends: "1 of them in one place"
+                #   is no answer to how many stand together, and "all of them" reads better than repeating
+                #   the number it has just given
+                where_ = ("each in a different place" if most_ == 1 else
+                          "all in one place" if most_ == len(sp_) else
+                          f"{most_} of them in one place")
+                lines_ = int(r_.get("lines") or 0)
+                tk.Label(row_, text=f"  - stands {len(sp_)} times, {where_}; "
+                                    f"{lines_} line{'' if lines_ == 1 else 's'} of dialogue", bg=CARD,
                          fg="#666").pack(side="left")
                 if want_:
                     tk.Label(row_, text=f"   {want_ - got_} of {want_} copies still want a picture",
