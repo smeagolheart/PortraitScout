@@ -9817,7 +9817,9 @@ def run_gui() -> None:
                     and not (k_.startswith("lost:") and k_[5:] in lost) and k_ not in live_}
             okd = [k_ for k_ in ok_list() if k_ != "mixed:*"]
             fin_ = list(state.get("copy_done") or [])
-            if done or okd or fin_:
+            ign_ = sorted(skip, key=lambda k_: name_of.get(k_, k_).lower())   # told to want no portrait at all
+            ign_cap = 40                                             # a long game can ignore hundreds of them
+            if done or okd or fin_ or ign_:
                 tk.Label(inner, text="Settled", bg=PANEL, fg="#1a7f37",
                          font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14, pady=(18, 0))
                 box_ = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
@@ -9861,6 +9863,23 @@ def run_gui() -> None:
                                           command=lambda key=k2_, v=v2_: (ok_set(key, v.get()), redraw()))
                     cb2_.pack(side="right")
                     tooltip(cb2_, "Untick to list it again.")
+                for k5_ in ign_[:ign_cap]:                         # creatures told to want no portrait at all
+                    l2_ = tk.Frame(box_, bg=CARD)
+                    l2_.pack(fill="x", padx=10, pady=3)
+                    tk.Label(l2_, text=f"  {name_of.get(k5_, k5_)}", bg=CARD, fg="#333",
+                             font=("TkDefaultFont", 9, "bold")).pack(side="left")
+                    tk.Label(l2_, text="  - ignored, wants no portrait", bg=CARD, fg="#888").pack(side="left")
+                    v5_ = tk.BooleanVar(value=True)
+                    cb5_ = tk.Checkbutton(l2_, text="Ignore", variable=v5_, bg=CARD, fg="#666",
+                                          activebackground=CARD, selectcolor=CARD,
+                                          command=lambda kk=k5_: (set_skipped(rows2_[kk], False), redraw())
+                                          if kk in rows2_ else None)
+                    cb5_.pack(side="right")
+                    tooltip(cb5_, "Untick to list it again.")
+                if len(ign_) > ign_cap:
+                    tk.Label(box_, text=f"  ... and {len(ign_) - ign_cap} more ignored. Tick “Ignored” "
+                                        f"under Filters to see them all.", bg=CARD,
+                             fg="#888").pack(anchor="w", padx=10, pady=3)
             #                                                          same question - which creatures should not
             #                                                          be sharing a face
         redraw()
@@ -14048,6 +14067,13 @@ def run_gui() -> None:
                            "used, cut to the portrait's shape.")
         same_btn = ttk.Button(pf, text="Share...", command=lambda: share_portrait(r, win, upd_prop))
         same_btn.pack(side="left")
+        ig_on = rowkey(r) in skip                                    # lines nobody speaks - gossip the tavern
+        ig_btn = ttk.Button(pf, text="Stop ignoring" if ig_on else "Ignore",   # hands out, a sign, a book - have
+                            command=lambda: (set_skipped(r, not ig_on), win.destroy()))   # no face to give
+        ig_btn.pack(side="left", padx=(8, 0))
+        tooltip(ig_btn, "Listed again, and off the Problems tab." if ig_on else
+                        "This one wants no portrait. It drops out of the lists and the export, and sits under "
+                        "Settled on the Problems tab to untick if you change your mind.")
         dl_lbl, dl_why = declone_label(r)
         if dl_lbl:
             dl_btn = ttk.Button(pf, text=dl_lbl, command=lambda: (toggle_declone(r), win.destroy()))
