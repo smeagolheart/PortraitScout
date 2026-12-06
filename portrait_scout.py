@@ -917,7 +917,10 @@ def analyze(game_dir: str, mod_dir: str, merge_names: bool = False, progress: Pr
     parts = [x for r_ in out for x in (r_.get("parts") or [])]       # the rows a name-only merge swallowed
     for r in parts:
         r.setdefault("origin", [])
-    add_areas(out + parts, game, tlk.text, progress)
+    add_areas(out + parts, game, tlk.text, progress, mod_dir)        # the mod's own area files too: Icewind
+    #                                                                  Dale's are in iwd2_eet, not in the game,
+    #                                                                  and without them nothing knows where a
+    #                                                                  creature stands
     progress(f"Done: {len(out)} creature(s), {sum(r['lines'] for r in out):,} line(s).")
     return {"game": game, "rows": out, "whole": whole, "strings": len(texts),
             "mod": "whole-install" if whole else (os.path.basename(mod_dir.rstrip("/\\")) or "mod")}
@@ -9468,6 +9471,9 @@ def run_gui() -> None:
                                      activebackground=PANEL, selectcolor=PANEL, command=all_ok)
                 cb_.pack(side="right")
                 tooltip(cb_, "Tick every one below, so none of them is listed. Untick to bring them all back.")
+            if not all_ and state["res"] and props:
+                tk.Label(inner_, text="No creature you have chosen a picture for stands in more than one "
+                                      "place.", bg=PANEL, fg="#777").pack(anchor="w", padx=14, pady=(16, 0))
             if crowd:
                 tk.Label(inner_, text="Declone copy: one creature file standing in several places, so they "
                                       "all wear one face",
