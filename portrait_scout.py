@@ -4841,6 +4841,7 @@ def run_gui() -> None:
     takein_btn.pack(side="left", padx=(6, 0))
     lost_btn = tk.Button(ebar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
                          activeforeground="white", relief="raised", bd=1)   # shown only when something is lost
+    copies_btn = ttk.Button(ebar, text="Copies...")                  # shown when a creature stands twice over
     ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="left", padx=10)
     ecols = ("creature", "cre", "picture", "size", "areas")
     etree = ttk.Treeview(tab_exp, columns=ecols, show="headings", selectmode="browse")
@@ -8775,6 +8776,15 @@ def run_gui() -> None:
         m_ = str(res["mod"])                                         # type: ignore[index]
         return (set((st.get("declone") or {}).get(m_) or []), set((st.get("merged") or {}).get(m_) or []))
 
+    def one_person(r: dict) -> bool:
+        """Whether a row standing for several creature files is one person with a file per chapter rather than
+        a bunch of different creatures sharing a conversation. How many files share it is the surer half:
+        measured over 967 such rows, a person has two or three (Oswald three, Elminster five) and a bunch has
+        five, seventeen, seventy-one. The line count settles the two-file ones, where it is Elminster at 16
+        against the Orc Dread Warrior at 3."""
+        return (len(r.get("parts") or []) < int(st.get("split_files", 5))
+                and int(r.get("lines") or 0) > int(st.get("split_lines", 10)))
+
     def is_split(r: dict) -> bool:
         """Whether a bunch is listed one creature at a time.
 
@@ -8790,8 +8800,7 @@ def run_gui() -> None:
             return True
         if k in off_:
             return False
-        if len(r.get("parts") or []) < int(st.get("split_files", 5)) \
-                and int(r.get("lines") or 0) > int(st.get("split_lines", 10)):
+        if one_person(r):
             return False                                             # one person with a creature file per
             #   chapter, not a bunch of creatures sharing a greeting. How many files share the conversation is
             #   the surer half: measured over 967 such rows in every scan in the folder, a person has two or
@@ -9131,6 +9140,13 @@ def run_gui() -> None:
             lost_btn.pack(side="left", padx=(6, 0))
         miss, clash, mixed = problem_count()
         tot = miss + clash + mixed
+        many_ = sum(1 for r_ in sorted_rows(False) if rowkey(r_) in props and len(clone_spots(r_)) > 1)
+        if many_ and not copies_btn.winfo_ismapped():                # an offer, never a problem: its own button
+            copies_btn.pack(side="left", padx=(6, 0))
+        elif not many_ and copies_btn.winfo_ismapped():
+            copies_btn.pack_forget()
+        if many_:
+            copies_btn.config(text=f"Copies... ({many_})")
         if tot:
             lost_btn.config(text=f"Problems: {tot}...", bg="#b5452f", activebackground="#8f3524")
         else:
@@ -9277,9 +9293,9 @@ def run_gui() -> None:
         would write the troll's face onto all nineteen. Declone lists them one by one instead."""
         out: List[Tuple[dict, str]] = []
         for r in sorted_rows(False):
-            if rowkey(r) not in props or r.get("one_cre"):
-                continue
-            dif_, how_ = cre_spread(r)
+            if rowkey(r) not in props or r.get("one_cre") or one_person(r):
+                continue                                             # one person's own files - Oswald asleep in
+            dif_, how_ = cre_spread(r)                               # one of them is still Oswald
             if dif_:
                 out.append((r, how_))
         return out
@@ -9301,6 +9317,67 @@ def run_gui() -> None:
             rebuild_keep_scroll()
         refresh_table_only()
         status.set(f"{cre} settled: every creature wanting it now shows {Path(path).name}")
+
+    def show_copies() -> None:
+        """Creatures whose one creature file stands in several places, and how many copies of it to make.
+        Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
+        win = tk.Toplevel(root)
+        win.title("Copies")
+        win.transient(root)
+        body = tk.Frame(win, bg=PANEL)
+        body.pack(fill="both", expand=True)
+        can = tk.Canvas(body, bg=PANEL, highlightthickness=0, width=980, height=560)
+        bar_ = ttk.Scrollbar(body, orient="vertical", command=can.yview)
+        inner_ = tk.Frame(can, bg=PANEL)
+        inner_.bind("<Configure>", lambda e: can.configure(scrollregion=can.bbox("all")))
+        can.create_window((0, 0), window=inner_, anchor="nw")
+        can.configure(yscrollcommand=bar_.set)
+        can.pack(side="left", fill="both", expand=True)
+        bar_.pack(side="right", fill="y")
+
+        def redraw() -> None:
+            for w_ in inner_.winfo_children():
+                w_.destroy()
+            crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
+                     if rowkey(r_) in props and len(clone_spots(r_)) > 1]
+            if crowd:
+                tk.Label(inner_, text="One creature file, several places - a copy gives each its own face",
+                         bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
+                                                                                       pady=(16, 0))
+                tk.Label(inner_, text="Not a problem: the game does this everywhere. Copies are made only where "
+                                     "you ask. Leave anyone a quest turns on at none - a script naming the "
+                                     "original will not see a copy.", bg=PANEL, fg="#777", wraplength=900,
+                         justify="left").pack(anchor="w", padx=14)
+            for r_, sp_ in sorted(crowd, key=lambda t: -len(t[1]))[:60]:
+                card = tk.Frame(inner_, bg=CARD, bd=1, relief="solid")
+                card.pack(fill="x", padx=12, pady=(8, 0))
+                row_ = tk.Frame(card, bg=CARD)
+                row_.pack(fill="x", padx=10, pady=6)
+                nm3_ = str(r_.get("name") or "")
+                nl_ = tk.Label(row_, text=nm3_, bg=CARD, fg="#1a5fb4", cursor="hand2",
+                               font=("TkDefaultFont", 11, "bold underline"))
+                nl_.pack(side="left")
+                nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
+                most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
+                got_ = len(clones_for(r_))
+                tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
+                                    f"{int(r_.get('lines') or 0)} lines of dialogue"
+                                    + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
+                                       if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
+                n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
+                                     command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
+                sp_box.pack(side="right")
+                tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
+                tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
+                                "it is. Each copy starts with no picture and is left out of the export until "
+                                "one is chosen for it, so nothing is settled with a picture you turned down.")
+            if not crowd:
+                tk.Label(inner_, text="Nothing here: no creature you have chosen a picture for stands in more "
+                                      "than one place.", bg=PANEL, fg="#555").pack(anchor="w", padx=14, pady=20)
+        redraw()
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
+        win.bind("<Escape>", lambda e: win.destroy())
 
     def show_problems() -> None:
         """Everything standing between the proposals and a clean export, one card each, with the fix to click.
@@ -9426,40 +9503,6 @@ def run_gui() -> None:
                 tooltip(b_, f"List them one by one, so each can have its own. {how_}")
                 tk.Label(card, text=how_, bg=CARD, fg="#666", wraplength=900, justify="left",
                          anchor="w").pack(fill="x", padx=10, pady=(0, 8))
-            crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
-                     if rowkey(r_) in props and len(clone_spots(r_)) > 1]
-            if crowd:
-                tk.Label(inner, text="One creature file, several places - a copy gives each its own face",
-                         bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
-                                                                                       pady=(16, 0))
-                tk.Label(inner, text="Not a problem: the game does this everywhere. Copies are made only where "
-                                     "you ask. Leave anyone a quest turns on at none - a script naming the "
-                                     "original will not see a copy.", bg=PANEL, fg="#777", wraplength=900,
-                         justify="left").pack(anchor="w", padx=14)
-            for r_, sp_ in sorted(crowd, key=lambda t: -len(t[1]))[:60]:
-                card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
-                card.pack(fill="x", padx=12, pady=(8, 0))
-                row_ = tk.Frame(card, bg=CARD)
-                row_.pack(fill="x", padx=10, pady=6)
-                nm3_ = str(r_.get("name") or "")
-                nl_ = tk.Label(row_, text=nm3_, bg=CARD, fg="#1a5fb4", cursor="hand2",
-                               font=("TkDefaultFont", 11, "bold underline"))
-                nl_.pack(side="left")
-                nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
-                most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
-                got_ = len(clones_for(r_))
-                tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
-                                    f"{int(r_.get('lines') or 0)} lines of dialogue"
-                                    + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
-                                       if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
-                n_v = tk.StringVar(value=str(clones_wanted(r_)))
-                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
-                                     command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
-                sp_box.pack(side="right")
-                tk.Label(row_, text="Copies  ", bg=CARD, fg="#666").pack(side="right")
-                tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
-                                "it is. Each copy starts with no picture and is left out of the export until "
-                                "one is chosen for it, so nothing is settled with a picture you turned down.")
             fixable = sum(1 for v in lost.values() if v)
             if fixable > 1:
                 hdr = tk.Frame(inner, bg=PANEL)
@@ -13999,8 +14042,13 @@ def run_gui() -> None:
     share_btn.config(command=share_work)
     takein_btn.config(command=open_work)
     lost_btn.config(command=show_problems)
+    copies_btn.config(command=show_copies)
+    tooltip(copies_btn, "Creatures whose one creature file stands in several places, so they all wear one "
+                        "face. Nothing is wrong: it is the game's own doing. Copy the file where you would "
+                        "rather they differed.")
     tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
-                      "the disk, and creature files two creatures both want. Click to see each one and fix it.")
+                      "the disk, creature files two creatures both want, and one picture going onto creatures "
+                      "that are not alike. Click to see each one and fix it.")
     tooltip(share_btn, "Put everything another person needs to carry on into one .zip: the pictures you have "
                        "chosen, which creature each one is for, the creatures you have set aside, and what each "
                        "picture was asked for. Their copy of Portrait Scout reads it with 'Import work...'.")
