@@ -9561,7 +9561,21 @@ def run_gui() -> None:
         _a, _f, crowd_, doing_ = copy_lists()
         return bool(crowd_ or doing_)
 
-    def fade_row(btn: object, lab: object, note: object, on_: object, off_: object) -> None:
+    DONE_BG = "#e3f1e4"                                              # a card that has been answered
+
+    def tint(w: object, bg: str) -> None:
+        """A card and everything drawn on it in one color. The ttk buttons and the number box keep their own
+        look - they are drawn by the theme, not filled by us - which is why the tint shows around them."""
+        try:
+            if w.winfo_class() in ("Frame", "Label", "Checkbutton", "Canvas"):   # type: ignore[attr-defined]
+                w.configure(bg=bg)                                   # type: ignore[attr-defined]
+        except tk.TclError:
+            return
+        for kid in w.winfo_children():                               # type: ignore[attr-defined]
+            tint(kid, bg)
+
+    def fade_row(btn: object, lab: object, note: object, on_: object, off_: object,
+                 paint: object = lambda: None) -> None:
         """Hang Ignore on a button without drawing the list again.
 
         Going down sixty rows, every Ignore threw the list away and built it afresh: the page jumped back to
@@ -9569,7 +9583,8 @@ def run_gui() -> None:
         Restore, and it moves to Settled the next time the list is drawn for its own reasons. The counts at
         the top still follow, because show_lost writes those without drawing anything.
 
-        on_ and off_ do the ignoring and the un-ignoring; this only shows it."""
+        on_ and off_ do the ignoring and the un-ignoring; this only shows it. paint says whether the card
+        looks answered, which ignoring it also makes it."""
         gone = {"on": False}
 
         def flip() -> None:
@@ -9581,6 +9596,7 @@ def run_gui() -> None:
                 btn.configure(text="Restore" if gone["on"] else "Ignore")    # type: ignore[attr-defined]
             except tk.TclError:
                 return                                               # the row went with a redraw of its own
+            paint()
             show_lost()                                              # the counts, without drawing the list
         btn.configure(command=flip)                                  # type: ignore[attr-defined]
 
@@ -9670,6 +9686,13 @@ def run_gui() -> None:
                 ign_note = tk.Label(row_, text="", bg=CARD, fg="#888")
                 ign_note.pack(side="left")
 
+                def paint(cd: object = card, nt: object = ign_note, rr: dict = r_) -> None:
+                    """Green once this one has been answered - copies asked for, or ignored - so a long list
+                    can be skimmed for what is left rather than read. The rows stay where they are until the
+                    list is next drawn, which is what makes the color worth having."""
+                    done_ = bool(clones_wanted(rr)) or bool(nt.cget("text"))   # type: ignore[attr-defined]
+                    tint(cd, DONE_BG if done_ else CARD)
+
                 def set_n(k_: int, rr: dict = r_, v_: tk.StringVar = n_v, lab_: object = want_lab,
                           btn: object = go_, ab: object = all_b, top: int = most_n) -> None:
                     """How many copies, written where it stands. No redraw: going down a long list, a page
@@ -9686,6 +9709,7 @@ def run_gui() -> None:
                                         (f"   {k_} copies, each with a picture" if k_ else ""))
                     btn.state(["!disabled" if k_ else "disabled"])   # type: ignore[attr-defined]
                     ab.configure(text="None" if k_ >= top else "All")          # type: ignore[attr-defined]
+                    paint()                                          # green once it has been answered
                     show_lost()                                      # the counts, without drawing the list
                 all_b.configure(command=lambda: set_n(0 if int(n_v.get() or 0) >= most_n else most_n))
                 tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
@@ -9703,7 +9727,7 @@ def run_gui() -> None:
                 set_n(clones_wanted(r_))
                 fade_row(ci_, nl_, ign_note,
                          lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, True),
-                         lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, False))
+                         lambda kk=f"copy:{rowkey(r_)}": ok_set(kk, False), paint)
                 tooltip(ci_, "Leave this creature out of the list. It greys where it is, so the page does not "
                              "jump, and goes down to Settled next time the list is drawn.")
 
