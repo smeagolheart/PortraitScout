@@ -8790,11 +8790,14 @@ def run_gui() -> None:
             return True
         if k in off_:
             return False
-        if int(r.get("lines") or 0) > int(st.get("split_lines", 10)):
-            return False                                             # a long conversation is one person with a
-            #                                                          creature file per chapter - Oswald has
-            #                                                          three and 86 lines - not a bunch of
-            #                                                          different creatures sharing a greeting
+        if len(r.get("parts") or []) < int(st.get("split_files", 5)) \
+                and int(r.get("lines") or 0) > int(st.get("split_lines", 10)):
+            return False                                             # one person with a creature file per
+            #   chapter, not a bunch of creatures sharing a greeting. How many files share the conversation is
+            #   the surer half: measured over 967 such rows in every scan in the folder, a person has two or
+            #   three (Oswald three, Elminster five) and a bunch has five, seventeen, seventy-one (Jambi 71,
+            #   Erinyes Baroness 79, Commoner 17). The line count only settles the two-file ones, where it is
+            #   Elminster at 16 against the Orc Dread Warrior at 3
         return cre_spread(r)[0]
 
     def clones_of(r: dict) -> Tuple[Optional[dict], int]:
