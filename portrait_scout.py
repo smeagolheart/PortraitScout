@@ -4772,13 +4772,15 @@ def run_gui() -> None:
         ("Borrowed", lambda r: bool(r.get("copy_port"))),
         ("Face kept", lambda r: face_kept(r)),
         ("10+ lines", lambda r: int(r.get("lines", 0) or 0) >= 10),
-    ]
+        ("Only ignored", lambda r: rowkey(r) in skip),       # and nothing else: "Show ignored" only lets
+    ]                                                        # them in among all the rest, which on two
+    #                                                          creatures in eight hundred looks like nothing
     chip_vars: Dict[str, tk.BooleanVar] = {}
     race_pick = tk.StringVar(value="All")
     keep_vars: List[tk.BooleanVar] = []             # the cards' keep-this-face ticks, while they are on screen
     fmenu = tk.Menu(fbar, tearoff=0)                                 # one button: the bar had ten controls on it
     fmenu.add_checkbutton(label="Party NPCs", variable=party_var)    # (commands below, once refresh exists)
-    fmenu.add_checkbutton(label="Ignored", variable=show_skip_var)
+    fmenu.add_checkbutton(label="Show ignored", variable=show_skip_var)
     fmenu.add_separator()
     for _lbl, _fn in CHIPS:
         chip_vars[_lbl] = tk.BooleanVar(value=False)
@@ -8680,7 +8682,8 @@ def run_gui() -> None:
         rows = all_rows()
         if not party_var.get():                                  # joinable NPCs: the game's own and the mods' own
             rows = [r for r in rows if not r.get("party")]
-        if not show_skip_var.get() and skip:                     # the ones marked as not wanting a portrait
+        only_ig = filtered and chip_vars["Only ignored"].get()   # asking for them is asking to see them
+        if not show_skip_var.get() and skip and not only_ig:     # the ones marked as not wanting a portrait
             rows = [r for r in rows if rowkey(r) not in skip]
         terms = search_var.get().lower().split() if filtered else []
         if terms:
@@ -8778,7 +8781,7 @@ def run_gui() -> None:
         refresh()
         if gallery_now():
             build_gallery(sorted_rows())
-    fmenu.entryconfig("Ignored", command=skip_changed)
+    fmenu.entryconfig("Show ignored", command=skip_changed)
 
     def all_rows() -> List[dict]:
         """Every creature as it is listed now: one row per NPC, or one per creature when decloned."""
@@ -9966,7 +9969,7 @@ def run_gui() -> None:
         refresh()
         if gallery_now():
             build_gallery(sorted_rows())
-        status.set(f"{r['name']} is ignored." + ("" if show_skip_var.get() else " Tick Ignored to see it again.")
+        status.set(f"{r['name']} is ignored." + ("" if show_skip_var.get() else " Tick Show ignored to see it again.")
                    if on else f"{r['name']} is listed again.")
 
     def thumb_from_bytes(data: bytes) -> object:
