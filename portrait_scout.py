@@ -9561,7 +9561,7 @@ def run_gui() -> None:
         _a, _f, crowd_, doing_ = copy_lists()
         return bool(crowd_ or doing_)
 
-    DONE_BG = "#e3f1e4"                                              # a card that has been answered
+    DONE_BG = "#c7e3cb"                                              # a card that has been answered
 
     def tint(w: object, bg: str) -> None:
         """A card and everything drawn on it in one color. The ttk buttons and the number box keep their own
