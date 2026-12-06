@@ -9325,6 +9325,23 @@ def run_gui() -> None:
         st.setdefault("problems_ok", {})[str(res["mod"])] = lst      # type: ignore[index]
         save_settings(st)
 
+    def done_map() -> Dict[str, str]:
+        """Problems you have dealt with, and what you did: shown as settled rather than simply vanishing."""
+        res = state["res"]
+        d_ = {} if not res else ((st.get("problems_done") or {}).get(str(res["mod"])) or {})   # type: ignore[index]
+        return {k: str(v) for k, v in d_.items() if isinstance(k, str)}
+
+    def done_note(key: str, what: str) -> None:
+        res = state["res"]
+        if not res:
+            return
+        d_ = st.setdefault("problems_done", {}).setdefault(str(res["mod"]), {})   # type: ignore[index]
+        if what:
+            d_[key] = what
+        else:
+            d_.pop(key, None)
+        save_settings(st)
+
     def is_ok(key: str, kind: str = "") -> bool:
         lst = ok_list()
         return key in lst or (bool(kind) and f"{kind}:*" in lst)
@@ -9341,8 +9358,11 @@ def run_gui() -> None:
 
     def settle_clash(cre: str, path: str) -> None:
         """Give every creature wanting this creature file the same picture, so nothing is written over."""
+        n_ = 0
         for _n, _p, k_ in (prop_clashes().get(cre) or []):
             props[k_] = os.path.normpath(path)
+            n_ += 1
+        done_note(f"clash:{cre}", f"all {n_} now show {Path(path).name}")
         persist_props()
         if gallery_now():
             rebuild_keep_scroll()
@@ -9357,11 +9377,26 @@ def run_gui() -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
         def redraw() -> None:
-            crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
-                     if rowkey(r_) in props and len(clone_spots(r_)) > 1]
+            all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
+                    if rowkey(r_) in props and len(clone_spots(r_)) > 1]
+            crowd = [t for t in all_ if not is_ok(f"copy:{rowkey(t[0])}")]
+            if all_:
+                hd_ = tk.Frame(inner_, bg=PANEL)
+                hd_.pack(fill="x", padx=14, pady=(16, 0))
+                every = all(is_ok(f"copy:{rowkey(r_)}") for r_, _s in all_)
+                v0 = tk.BooleanVar(value=every)
+
+                def all_ok() -> None:
+                    for r2_, _s2 in all_:
+                        ok_set(f"copy:{rowkey(r2_)}", v0.get())
+                    (state.get("fix_redraw") or (lambda: None))()
+                cb_ = tk.Checkbutton(hd_, text="Ignore all of these", variable=v0, bg=PANEL, fg="#666",
+                                     activebackground=PANEL, selectcolor=PANEL, command=all_ok)
+                cb_.pack(side="right")
+                tooltip(cb_, "Tick every one below, so none of them is listed. Untick to bring them all back.")
             if crowd:
-                tk.Label(inner_, text="One creature file, several places - a copy gives each its own face "
-                                      "(what HPS calls decloning)",
+                tk.Label(inner_, text="Declone copy: one creature file standing in several places, so they "
+                                      "all wear one face",
                          bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
                                                                                        pady=(16, 0))
                 tk.Label(inner_, text="Not a problem: the game does this everywhere. Copies are made only where "
@@ -9402,9 +9437,15 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
+                vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))
+                ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
+                                     activebackground=CARD, selectcolor=CARD,
+                                     command=lambda rr=r_, v=vi_: (ok_set(f"copy:{rowkey(rr)}", v.get()),
+                                                                   (state.get("fix_redraw") or (lambda: None))()))
+                ci_.pack(side="right", padx=(10, 0))
+                tooltip(ci_, "Leave this creature out of the list. Tick \u201cShow ignored\u201d at the top to "
+                             "find it again.")
         redraw()
-
-    show_ok = tk.BooleanVar(value=False)
 
     def build_fix() -> None:
         """The Problems tab: everything standing between the proposals and a clean export, one card each with
@@ -9425,6 +9466,15 @@ def run_gui() -> None:
                 int(-getattr(e, "delta", 0) / 120) or (1 if getattr(e, "num", 0) == 5 else -1), "units"))
 
         def redraw() -> None:
+            if state.get("fix_busy"):                                # drawing it asks for the counts, which ask
+                return                                               # for it to be drawn: once through is enough
+            state["fix_busy"] = True
+            try:
+                draw()
+            finally:
+                state["fix_busy"] = False
+
+        def draw() -> None:
             for w_ in inner.winfo_children():
                 w_.destroy()
             lost, clash, mixed = listed_lost(), prop_clashes(), prop_mixed()
@@ -9439,18 +9489,12 @@ def run_gui() -> None:
                 tooltip(cb_, "Leave this one as it is and stop counting it. Tick \u201cShow ignored\u201d at the "
                              "top to find it again.")
             same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
-            if not show_ok.get():                                    # the ones you said you do not mind
-                lost = {k_: v_ for k_, v_ in lost.items() if not is_ok(f"lost:{k_}", "lost")}
-                clash = {c_: v_ for c_, v_ in clash.items() if not is_ok(f"clash:{c_}", "clash")}
-                mixed = [(r_, h_) for r_, h_ in mixed if not is_ok(f"mixed:{rowkey(r_)}", "mixed")]
-                same_ = {c_: v_ for c_, v_ in same_.items() if c_ in clash}
+            lost = {k_: v_ for k_, v_ in lost.items() if not is_ok(f"lost:{k_}", "lost")}
+            clash = {c_: v_ for c_, v_ in clash.items() if not is_ok(f"clash:{c_}", "clash")}
+            mixed = [(r_, h_) for r_, h_ in mixed if not is_ok(f"mixed:{rowkey(r_)}", "mixed")]
+            same_ = {c_: v_ for c_, v_ in same_.items() if c_ in clash}
             top_ = tk.Frame(inner, bg=PANEL)
             top_.pack(fill="x", padx=12, pady=(8, 0))
-            n_ok = len(ok_list())
-            cb0 = tk.Checkbutton(top_, text=f"Show ignored ({n_ok})", variable=show_ok, bg=PANEL, fg="#666",
-                                 activebackground=PANEL, selectcolor=PANEL, command=redraw)
-            cb0.pack(side="left")
-            tooltip(cb0, "Show the ones you have ticked Ignore on, so you can change your mind.")
             if mixed and not is_ok("mixed:*"):
                 b0 = ttk.Button(top_, text="Ignore these all",
                                 command=lambda: (ok_set("mixed:*", True), update_prop_label(), redraw()))
@@ -9535,9 +9579,26 @@ def run_gui() -> None:
                               if k_ in rows_ and len(clone_spots(rows_[k_])) > 1), None)
                 if spot_ is not None:
                     n_ = len(clone_spots(spot_))
-                    b2_ = ttk.Button(more_, text="Declone copy",
-                                     command=lambda rr=spot_, k=n_: (set_clones(rr, k - 1),
-                                                                     refresh_table_only(), redraw()))
+
+                    def copy_out(rr: dict = spot_, k: int = n_, c: str = cre, w: object = who) -> None:
+                        """Copies for every place but the first, and the other picture put onto the first copy,
+                        so both pictures are used and each creature file has one of its own. The clash is
+                        answered rather than settled by throwing a picture away."""
+                        set_clones(rr, k - 1)
+                        mine = str(props.get(rowkey(rr)) or "")
+                        other = next((p2 for _n2, p2, _k2 in w                       # type: ignore[union-attr]
+                                      if os.path.normcase(p2) != os.path.normcase(mine)), "")
+                        spots2 = clone_spots(rr)
+                        if other and len(spots2) > 1:
+                            a2, x2, y2, _nm2 = spots2[1]
+                            props[clone_key(rr, a2, x2, y2)] = os.path.normpath(other)
+                        if mine:
+                            settle_clash(c, mine)                    # the file the game has keeps one picture
+                        done_note(f"clash:{c}", f"copied into {k}; the other picture went to a copy")
+                        persist_props()
+                        refresh_table_only()
+                        redraw()
+                    b2_ = ttk.Button(more_, text="Declone copy", command=copy_out)
                     b2_.pack(side="left")
                     tooltip(b2_, f"This creature file stands in {n_} places, so both pictures can be right. "
                                  f"Copies the file for {n_ - 1} of them; each copy is a row of its own to "
@@ -9558,7 +9619,10 @@ def run_gui() -> None:
                 tk.Label(row_, text=f"  - one picture for {n_} creatures that are not alike",
                          bg=CARD, fg="#8a6d00").pack(side="left")
                 b_ = ttk.Button(row_, text="Declone",
-                                command=lambda rr=r_: (toggle_declone(rr), refresh_table_only(), redraw()))
+                                command=lambda rr=r_: (toggle_declone(rr),
+                                                       done_note(f"mixed:{rowkey(rr)}",
+                                                                 "listed one creature at a time"),
+                                                       refresh_table_only(), redraw()))
                 b_.pack(side="right")
                 tick(row_, f"mixed:{rowkey(r_)}", "mixed")
                 tooltip(b_, f"List them one by one, so each can have its own. {how_}")
@@ -9586,8 +9650,9 @@ def run_gui() -> None:
                          bg=CARD, fg="#b5452f").pack(side="left")
                 if alt:
                     b_ = ttk.Button(row_, text="Use the crop that is there",
-                                    command=lambda key=k_, q=alt: (props.__setitem__(key, q), persist_props(),
-                                                                   refresh_table_only(), redraw()))
+                                    command=lambda key=k_, q=alt: (props.__setitem__(key, q),
+                                                                   done_note(f"lost:{key}", f"pointed at {Path(q).name}"),
+                                                                   persist_props(), refresh_table_only(), redraw()))
                     b_.pack(side="right")
                     tooltip(b_, f"Point it at {Path(alt).name}, another crop of the same picture.")
                 else:
@@ -9596,6 +9661,37 @@ def run_gui() -> None:
                 tick(row_, f"lost:{k_}", "lost")
             update_prop_label()
             build_copies(inner)                                      # the copies list lives here too: it is the
+            live_ = {f"mixed:{rowkey(r_)}" for r_, _h in mixed}
+            done = {k_: v_ for k_, v_ in done_map().items()          # a fix stops being settled if it comes back
+                    if not (k_.startswith("clash:") and k_[6:] in clash)
+                    and not (k_.startswith("lost:") and k_[5:] in lost) and k_ not in live_}
+            okd = [k_ for k_ in ok_list() if k_ != "mixed:*"]
+            if done or okd:
+                tk.Label(inner, text="Settled", bg=PANEL, fg="#1a7f37",
+                         font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14, pady=(18, 0))
+                box_ = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
+                box_.pack(fill="x", padx=12, pady=(4, 12))
+                for k2_, what_ in sorted(done.items()):
+                    l2_ = tk.Frame(box_, bg=CARD)
+                    l2_.pack(fill="x", padx=10, pady=3)
+                    tk.Label(l2_, text="\u2713", bg=CARD, fg="#1a7f37").pack(side="left")
+                    who2_ = k2_.split(":", 1)[-1]
+                    tk.Label(l2_, text=f"  {name_of.get(who2_, who2_)}", bg=CARD, fg="#333",
+                             font=("TkDefaultFont", 9, "bold")).pack(side="left")
+                    tk.Label(l2_, text=f"  - {what_}", bg=CARD, fg="#666").pack(side="left")
+                for k2_ in sorted(okd):
+                    l2_ = tk.Frame(box_, bg=CARD)
+                    l2_.pack(fill="x", padx=10, pady=3)
+                    who2_ = k2_.split(":", 1)[-1]
+                    tk.Label(l2_, text=f"  {name_of.get(who2_, who2_)}", bg=CARD, fg="#333",
+                             font=("TkDefaultFont", 9, "bold")).pack(side="left")
+                    tk.Label(l2_, text="  - ignored", bg=CARD, fg="#888").pack(side="left")
+                    v2_ = tk.BooleanVar(value=True)
+                    cb2_ = tk.Checkbutton(l2_, text="Ignore", variable=v2_, bg=CARD, fg="#666",
+                                          activebackground=CARD, selectcolor=CARD,
+                                          command=lambda key=k2_, v=v2_: (ok_set(key, v.get()), redraw()))
+                    cb2_.pack(side="right")
+                    tooltip(cb2_, "Untick to list it again.")
             #                                                          same question - which creatures should not
             #                                                          be sharing a face
         redraw()
@@ -9612,12 +9708,8 @@ def run_gui() -> None:
         prop_where.set(f"kept for \"{res['mod']}\", and remembered between sessions" if res else "")   # type: ignore[index]
         if view_var.get() == "export":
             fill_export()
-        if view_var.get() == "fix" and not state.get("fix_busy"):    # the Problems tab is a view of the
-            state["fix_busy"] = True                                 # proposals, so it follows them
-            try:
-                (state.get("fix_redraw") or (lambda: None))()
-            finally:
-                state["fix_busy"] = False
+        if view_var.get() == "fix":                                  # the Problems tab is a view of the
+            (state.get("fix_redraw") or (lambda: None))()            # proposals, so it follows them
 
     def persist_props() -> None:
         state["worn_cache"] = {}                                     # who wears what has just changed
@@ -14116,10 +14208,9 @@ def run_gui() -> None:
     takein_btn.config(command=open_work)
     lost_btn.config(command=show_problems)
     copies_btn.config(command=show_copies)
-    tooltip(copies_btn, "Decloning by copying, the way HPS does it: where one creature file stands in "
-                        "several places they all wear one face, so the file is copied and each copy gets a "
-                        "face of its own. Declone on a card is the other kind - one row, several files that "
-                        "are already there.")
+    tooltip(copies_btn, "Where one creature file stands in several places they all wear one face. Copy "
+                        "the file and each copy can have a face of its own. Declone on a card is the other "
+                        "kind - one row, several creature files that are already in the game.")
     tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
                       "the disk, creature files two creatures both want, and one picture going onto creatures "
                       "that are not alike. Click to see each one and fix it.")
