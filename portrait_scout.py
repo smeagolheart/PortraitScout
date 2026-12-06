@@ -9554,7 +9554,7 @@ def run_gui() -> None:
                                 command=lambda: (ok_set("mixed:*", False), update_prop_label(), redraw()))
                 b0.pack(side="right")
             if not state["res"]:
-                tk.Label(inner, text="Nothing to do yet - pick a mod folder and press Analyze.", bg=PANEL,
+                tk.Label(inner, text="Nothing to do yet - analyze a folder first.", bg=PANEL,
                          fg="#555", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
             elif not props:
                 tk.Label(inner, text="Nothing to do: no portraits proposed yet.", bg=PANEL,
