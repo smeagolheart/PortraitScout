@@ -67,8 +67,14 @@ DEFAULTS: dict = {
                   "them, so 6 at 0.68 costs what 4 plain ones do, and 4 steps leave nothing between keeping the "
                   "photo (0.7) and ignoring it (0.75). A folder may hold male and female folders; the picture's "
                   "gender picks one. scale = how big the face is painted against the bank picture (the bank's are a "
-                  "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
-                  "human face holds a dwarf's to human proportions and shaves his beard.",
+                  "little bigger than a painted head and shoulders). skip = races left to their words, with no "
+                  "start picture at all unless they have a folder of their own. Empty on purpose: a race put "
+                  "here gets one face for every creature of it, because the engine paints nearly the same face "
+                  "from the same words whatever the seed - which is the whole reason for the bank. Duergar, "
+                  "svirfneblin and gibberlings were listed here, on the grounds that a human photograph holds a "
+                  "dwarf to human proportions and shaves his beard; two dozen deep gnomes wearing one face is "
+                  "the worse of the two, and bank_fill paints the beard, the bald head and the broader face "
+                  "back on. A beast, a ghost or the undead needs no entry: bank_fits turns those down already.",
         "monster": {"offset": -0.07, "blur": 0, "hulk_strength": 0.85, "hulk_steps": 8, "edit": 0.85},
         "_monster": "An orc, goblin or hobgoblin from the bank. offset = how much less far than a person its "
                     "picture is painted: a person's bank face is a photograph and has to become a painting, so "
@@ -87,7 +93,7 @@ DEFAULTS: dict = {
         "_drop": "Started from a bank face, a picture leaves out the words that would paint a face of their own over "
                  "it: these, and the face shape, nose, mouth and brows of feature_terms and vary_terms. The race's "
                  "picks stay (a gnome's nose, a dwarf's face), and so do age, expression, eyes, hair and marks.",
-        "folder": "faces", "strength": 0.68, "steps": 6, "scale": 0.8, "skip": ["duergar", "svirfneblin", "gibberling"],
+        "folder": "faces", "strength": 0.68, "steps": 6, "scale": 0.8, "skip": [],
     },
     "candidates": 2,
     "payload": {
