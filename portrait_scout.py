@@ -8738,7 +8738,34 @@ def run_gui() -> None:
         rows: List[dict] = []
         for r in res["rows"]:                                        # type: ignore[union-attr]
             rows += r["parts"] if is_split(r) else [r]
-        return rows
+        out: List[dict] = []
+        for r in rows:                                               # ... and under each, the copies asked for,
+            out.append(r)                                            # blank, each standing somewhere of its own
+            out += copy_rows(r)
+        return out
+
+    def copy_rows(r: dict) -> List[dict]:
+        """A row for each copy of this creature file that was asked for: the same creature, at one of the other
+        places it stands, with a portrait of its own to choose. The pool under it is the creature's own, so the
+        pictures already made for it are there to take or to pass over."""
+        if r.get("one_spot"):
+            return []
+        n_, spots_ = clones_wanted(r), clone_spots(r)
+        if n_ < 1 or len(spots_) < 2:
+            return []
+        base = rowkey(r)
+        out: List[dict] = []
+        for i_, (a_, x_, y_, nm_) in enumerate(spots_[1:]):
+            if i_ >= n_:
+                break
+            c_ = dict(r)
+            c_["one_spot"] = f"{base}@{str(a_).upper()}:{int(x_)},{int(y_)}"
+            c_["spot"] = (str(a_).upper(), int(x_), int(y_), nm_)
+            c_["name"] = f"{r['name']} (copy {i_ + 2})"
+            c_["_copy_of"] = base
+            c_["parts"] = []                                         # a copy is one creature, never a bunch
+            out.append(c_)
+        return out
 
     def split_lists() -> Tuple[set, set]:
         """(taken apart by hand, put back by hand) for this mod."""
@@ -8886,6 +8913,8 @@ def run_gui() -> None:
     def rowkey(r: dict) -> str:
         """What a creature is filed under: its dialogs, and its creature file too when a row was decloned into
         one row per file (a dozen townsfolk share one dialog, so the dialogs alone cannot tell them apart)."""
+        if r.get("one_spot"):                                        # a copy of a creature file: the creature
+            return str(r["one_spot"])                                # it was copied from, and where it stands
         k = ",".join(sorted(set(r["dialogs"])))
         return f"{k}#{r['one_cre']}" if r.get("one_cre") else k
 
@@ -9141,8 +9170,8 @@ def run_gui() -> None:
         claims: Dict[str, List[Tuple[str, str, str]]] = {}
         for r in sorted_rows(False):
             k_ = rowkey(r)
-            if k_ not in props:
-                continue
+            if k_ not in props or r.get("one_spot"):                 # a copy gets a creature file of its own at
+                continue                                             # export, so it is not after this one
             for c_ in (r.get("cre_list") or []):
                 claims.setdefault(str(c_).upper(), []).append((str(r.get("name") or ""), props[k_], k_))
         return {c_: v for c_, v in claims.items() if len({os.path.normcase(p_) for _n, p_, _k in v}) > 1}
@@ -9196,10 +9225,8 @@ def run_gui() -> None:
         return f"{rowkey(r)}@{str(area).upper()}:{int(x)},{int(y)}"
 
     def clone_pic(r: dict, area: str, x: int, y: int) -> str:
-        res = state["res"]
-        if not res:
-            return ""
-        return str(((st.get("clone_pics") or {}).get(str(res["mod"])) or {}).get(clone_key(r, area, x, y)) or "")   # type: ignore[index]
+        """The picture proposed for that copy, chosen in the gallery like any other creature's."""
+        return str(props.get(clone_key(r, area, x, y)) or "")
 
     def clones_for(r: dict) -> List[Tuple[str, int, int, str]]:
         """(area, x, y, picture) for each copy to make. The first place keeps the creature file the game already
@@ -12799,7 +12826,8 @@ def run_gui() -> None:
 
     def export_as_mod() -> None:
         res = state["res"]
-        rows = [r for r in sorted_rows(False) if rowkey(r) in props]
+        rows = [r for r in sorted_rows(False) if rowkey(r) in props and not r.get("one_spot")]
+        #                                        a copy goes in under the creature it was copied from, as a copy
         if not res or not rows:
             messagebox.showinfo("Portrait Scout", "No portraits proposed yet. Use 'Propose portrait...' on a gallery card first.")
             return
