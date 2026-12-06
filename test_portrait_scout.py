@@ -338,8 +338,10 @@ class MonstersStartFromTheBankLikePeople(unittest.TestCase):
     S = {"face_bank": {"strength": 0.68, "steps": 6,
                        "monster": {"blur": 0, "hulk_strength": 0.85, "edit": 0.85}}}
 
-    def test_an_orc_gets_a_persons_strength_and_steps(self):
-        self.assertEqual(pg.bank_monster(self.S, "male orc, green skin", "orc")[:2], (0.68, 6))
+    def test_an_orc_is_painted_no_harder_than_a_person(self):
+        got = pg.bank_monster(self.S, "male orc, green skin", "orc")
+        self.assertLess(got[0], 0.68)                                # less far, so the bank face comes through
+        self.assertEqual(got[1], 6)                                  # and for as many steps
 
     def test_a_hulk_is_still_repainted_hard(self):
         got = pg.bank_monster(self.S, "a small head sunk low between massive hunched shoulders", "ogre")
@@ -353,3 +355,31 @@ class MonstersStartFromTheBankLikePeople(unittest.TestCase):
     def test_people_and_beasts_are_not_monsters(self):
         self.assertIsNone(pg.bank_monster(self.S, "male human, a beard", "human"))
         self.assertIsNone(pg.bank_monster(self.S, "a kobold with a snout", "kobold"))
+
+
+class PeopleAndMonstersWantOppositeStrengths(unittest.TestCase):
+    """A person's bank face is a photograph that has to become a painting, so too little paint leaves it soft.
+    A monster's face is made by the words whatever happens, so paint spent on it only rubs out the bone
+    structure that tells one orc from the next."""
+
+    def s(self, person, **mon):
+        return {"face_bank": {"strength": person, "steps": 6,
+                              "monster": dict({"hulk_strength": 0.85, "hulk_steps": 8}, **mon)}}
+
+    def test_a_monster_is_painted_less_far_than_a_person(self):
+        self.assertAlmostEqual(pg.monster_strength(self.s(0.72)), 0.65)
+        self.assertAlmostEqual(pg.bank_monster(self.s(0.72), "male orc", "orc")[0], 0.65)
+
+    def test_it_follows_when_the_person_is_tuned(self):
+        self.assertAlmostEqual(pg.monster_strength(self.s(0.78)), 0.71)
+        self.assertAlmostEqual(pg.monster_strength(self.s(0.62)), 0.55)
+
+    def test_the_box_in_the_window_moves_it_too(self):
+        self.assertAlmostEqual(pg.monster_strength(self.s(0.68), 0.80), 0.73)
+
+    def test_an_absolute_strength_overrides_the_pair(self):
+        self.assertAlmostEqual(pg.monster_strength(self.s(0.72, strength=0.5), 0.9), 0.5)
+
+    def test_a_hulk_keeps_its_own(self):
+        got = pg.bank_monster(self.s(0.62), "a small head sunk low between massive hunched shoulders", "ogre")
+        self.assertAlmostEqual(got[0], 0.85)

@@ -69,11 +69,15 @@ DEFAULTS: dict = {
                   "gender picks one. scale = how big the face is painted against the bank picture (the bank's are a "
                   "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
                   "human face holds a dwarf's to human proportions and shaves his beard.",
-        "monster": {"blur": 0, "hulk_strength": 0.85, "hulk_steps": 8, "edit": 0.85},
-        "_monster": "An orc, goblin or hobgoblin from the bank, painted at a person's own strength and steps "
-                    "unless strength and steps are set here. hulk_strength and hulk_steps are for an ogre, "
-                    "whose frame is repainted rather than kept. edit is the second pass that makes the face "
-                    "a monster; the first keeps the bank face, which is what tells one orc from another.",
+        "monster": {"offset": -0.07, "blur": 0, "hulk_strength": 0.85, "hulk_steps": 8, "edit": 0.85},
+        "_monster": "An orc, goblin or hobgoblin from the bank. offset = how much less far than a person its "
+                    "picture is painted: a person's bank face is a photograph and has to become a painting, so "
+                    "too little paint leaves it soft, while a monster's face is made by the words whatever "
+                    "happens and paint spent on it only rubs out the bone structure the bank was there for. "
+                    "Tuning the person's strength moves the monster with it. strength and steps here override "
+                    "the pair outright. hulk_strength and hulk_steps are for an ogre, whose frame is repainted "
+                    "rather than kept. edit is the second pass that makes the face a monster - with one pass "
+                    "the words do it, and the bank face comes through more.",
         "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"], "body_wide": 1.18,
         "beard_edit": {"strength": 1.0, "steps": 4},
         "_beard_edit": "A long beard on a bank face is painted on afterwards, as Change it does: painted over the "
@@ -1191,6 +1195,29 @@ def beard_edit(settings: dict, text: str) -> Optional[Tuple[str, float, int]]:
         return (f"{words}. {keep}", 1.0, 4)
 
 
+def monster_strength(settings: dict, base: Optional[float] = None) -> float:
+    """How far a monster's picture may travel from its bank face, given what a person gets (base).
+
+    The two want opposite things. A person's bank face is a photograph and has to become a painting, so too
+    little paint leaves it soft and photographic - the blurred monks. A monster's face is made by the words
+    whatever happens, so paint spent on it only rubs out the one thing the bank was there for, the bone
+    structure that tells one orc from the next. So a monster is painted less far than a person by
+    face_bank.monster.offset, and follows whenever the person's strength is tuned. An absolute
+    face_bank.monster.strength overrides the pair of them."""
+    m = (settings.get("face_bank") or {}).get("monster") or {}
+    if m.get("strength") is not None:
+        try:
+            return max(0.3, min(1.0, float(m["strength"])))
+        except (TypeError, ValueError):
+            pass
+    try:
+        off = float(m.get("offset", -0.07))
+    except (TypeError, ValueError):
+        off = -0.07
+    b = bank_strength(settings) if base is None else float(base)
+    return max(0.3, min(1.0, b + off))
+
+
 def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[float, int, float]]:
     """(strength, steps, blur) for a monster with a face like a person's - an orc, ogre, goblin, hobgoblin,
     xvart - started from the bank. None for anything else (a person, a beast, the undead, a kobold's snout).
@@ -1215,8 +1242,8 @@ def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[fl
         return None
     hulk = bool(re.search(r"\bsmall head sunk\b|\bmassive hunched shoulders\b", low))
     try:
-        return (max(0.3, min(1.0, float(m.get("hulk_strength" if hulk else "strength",
-                                              0.85 if hulk else bank_strength(settings))))),
+        return ((max(0.3, min(1.0, float(m.get("hulk_strength", 0.85)))) if hulk
+                 else monster_strength(settings)),
                 max(1, min(60, int(m.get("hulk_steps" if hulk else "steps",
                                          8 if hulk else bank_steps(settings))))),
                 max(0.0, float(m.get("blur", 0))), hulk)

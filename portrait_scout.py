@@ -7280,13 +7280,19 @@ def run_gui() -> None:
         return None, ""
 
     def start_strength(pg_: object, gs_: dict, desc: str = "", race: str = "") -> float:
-        mon_ = pg_.bank_monster(gs_, desc, race) if desc and hasattr(pg_, "bank_monster") else None   # type: ignore[attr-defined]
-        if mon_:                                                     # a monster from the bank: further, always
-            return float(mon_[0])
+        """How far from its start picture a picture may be painted. The box holds a person's; a monster is
+        painted less far than whatever it says, so tuning the box moves both (monster_strength)."""
         try:
-            return max(0.3, min(1.0, float(start_k.get())))
+            base_ = max(0.3, min(1.0, float(start_k.get())))
         except (tk.TclError, ValueError):
-            return float(pg_.bank_strength(gs_)) if hasattr(pg_, "bank_strength") else 0.68   # type: ignore[attr-defined]
+            base_ = float(pg_.bank_strength(gs_)) if hasattr(pg_, "bank_strength") else 0.68   # type: ignore[attr-defined]
+        mon_ = pg_.bank_monster(gs_, desc, race) if desc and hasattr(pg_, "bank_monster") else None   # type: ignore[attr-defined]
+        if mon_:
+            if len(mon_) > 3 and mon_[3]:                            # a hulk is repainted whole: its own
+                return float(mon_[0])                                # strength, not the box's
+            return float(pg_.monster_strength(gs_, base_)) if hasattr(pg_, "monster_strength") \
+                else float(mon_[0])                                  # type: ignore[attr-defined]
+        return base_
 
     def bank_person(pg_: object, gs_: dict, src: str, desc: str, race: str) -> bool:
         """The picture starts from a bank face and is a person (a monster's face is its own business)."""
