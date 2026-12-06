@@ -4841,7 +4841,7 @@ def run_gui() -> None:
     takein_btn.pack(side="left", padx=(6, 0))
     lost_btn = tk.Button(ebar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
                          activeforeground="white", relief="raised", bd=1)   # shown only when something is lost
-    copies_btn = ttk.Button(ebar, text="Copies...")                  # shown when a creature stands twice over
+    copies_btn = ttk.Button(ebar, text="Declone copy...")            # shown when a creature stands twice over
     ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="left", padx=10)
     ecols = ("creature", "cre", "picture", "size", "areas")
     etree = ttk.Treeview(tab_exp, columns=ecols, show="headings", selectmode="browse")
@@ -9146,7 +9146,7 @@ def run_gui() -> None:
         elif not many_ and copies_btn.winfo_ismapped():
             copies_btn.pack_forget()
         if many_:
-            copies_btn.config(text=f"Copies... ({many_})")
+            copies_btn.config(text=f"Declone copy... ({many_})")
         if tot:
             lost_btn.config(text=f"Problems: {tot}...", bg="#b5452f", activebackground="#8f3524")
         else:
@@ -9345,7 +9345,7 @@ def run_gui() -> None:
         """Creatures whose one creature file stands in several places, and how many copies of it to make.
         Nothing here is wrong with the install - it is the game's own doing, and an offer, not a question."""
         win = tk.Toplevel(root)
-        win.title("Copies")
+        win.title("Declone by copying")
         win.transient(root)
         body = tk.Frame(win, bg=PANEL)
         body.pack(fill="both", expand=True)
@@ -9364,7 +9364,8 @@ def run_gui() -> None:
             crowd = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
                      if rowkey(r_) in props and len(clone_spots(r_)) > 1]
             if crowd:
-                tk.Label(inner_, text="One creature file, several places - a copy gives each its own face",
+                tk.Label(inner_, text="One creature file, several places - a copy gives each its own face "
+                                      "(what HPS calls decloning)",
                          bg=PANEL, fg="#555", font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14,
                                                                                        pady=(16, 0))
                 tk.Label(inner_, text="Not a problem: the game does this everywhere. Copies are made only where "
@@ -9541,7 +9542,7 @@ def run_gui() -> None:
                               if k_ in rows_ and len(clone_spots(rows_[k_])) > 1), None)
                 if spot_ is not None:
                     n_ = len(clone_spots(spot_))
-                    b2_ = ttk.Button(more_, text="Copy it",
+                    b2_ = ttk.Button(more_, text="Declone copy",
                                      command=lambda rr=spot_, k=n_: (set_clones(rr, k - 1),
                                                                      refresh_table_only(), redraw()))
                     b2_.pack(side="left")
@@ -14111,9 +14112,10 @@ def run_gui() -> None:
     takein_btn.config(command=open_work)
     lost_btn.config(command=show_problems)
     copies_btn.config(command=show_copies)
-    tooltip(copies_btn, "Creatures whose one creature file stands in several places, so they all wear one "
-                        "face. Nothing is wrong: it is the game's own doing. Copy the file where you would "
-                        "rather they differed.")
+    tooltip(copies_btn, "Decloning by copying, the way HPS does it: where one creature file stands in "
+                        "several places they all wear one face, so the file is copied and each copy gets a "
+                        "face of its own. Declone on a card is the other kind - one row, several files that "
+                        "are already there.")
     tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
                       "the disk, creature files two creatures both want, and one picture going onto creatures "
                       "that are not alike. Click to see each one and fix it.")
