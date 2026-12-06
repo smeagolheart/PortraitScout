@@ -9365,6 +9365,30 @@ def run_gui() -> None:
                                      command=lambda c=cre, q=path_: (settle_clash(c, q), redraw()))
                     use.pack(fill="x", pady=(3, 0))
                     tooltip(use, "Point every creature wanting this creature file at this picture.")
+                rows_ = {rowkey(o): o for o in all_rows()}            # ... or neither: make room for both
+                more_ = tk.Frame(card, bg=CARD)
+                bunch_ = next((rows_[k_] for _n, _p, k_ in who
+                               if k_ in rows_ and rows_[k_].get("parts") and not is_split(rows_[k_])), None)
+                if bunch_ is not None:
+                    b1_ = ttk.Button(more_, text="Declone",
+                                     command=lambda rr=bunch_: (toggle_declone(rr), refresh_table_only(), redraw()))
+                    b1_.pack(side="left", padx=(0, 8))
+                    tooltip(b1_, f"\u201c{bunch_['name']}\u201d is one row standing for "
+                                 f"{len(bunch_.get('parts') or [])} creature files. List them one by one and the "
+                                 "one that wants this file can have its own picture.")
+                spot_ = next((rows_[k_] for _n, _p, k_ in who
+                              if k_ in rows_ and len(clone_spots(rows_[k_])) > 1), None)
+                if spot_ is not None:
+                    n_ = len(clone_spots(spot_))
+                    b2_ = ttk.Button(more_, text="Copy it",
+                                     command=lambda rr=spot_, k=n_: (set_clones(rr, k - 1),
+                                                                     refresh_table_only(), redraw()))
+                    b2_.pack(side="left")
+                    tooltip(b2_, f"This creature file stands in {n_} places, so both pictures can be right. "
+                                 f"Copies the file for {n_ - 1} of them; each copy is a row of its own to "
+                                 "choose a picture for, and the clash goes.")
+                if bunch_ is not None or spot_ is not None:
+                    more_.pack(fill="x", padx=10, pady=(0, 10))
             for r_, how_ in mixed:
                 card = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
                 card.pack(fill="x", padx=12, pady=(12, 0))
