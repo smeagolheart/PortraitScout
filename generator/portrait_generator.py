@@ -69,7 +69,11 @@ DEFAULTS: dict = {
                   "gender picks one. scale = how big the face is painted against the bank picture (the bank's are a "
                   "little bigger than a painted head and shoulders). skip = races left to their words unless they have a folder of their own: a "
                   "human face holds a dwarf's to human proportions and shaves his beard.",
-        "monster": {"strength": 0.74, "steps": 8, "blur": 0, "hulk_strength": 0.85, "edit": 0.85},
+        "monster": {"blur": 0, "hulk_strength": 0.85, "hulk_steps": 8, "edit": 0.85},
+        "_monster": "An orc, goblin or hobgoblin from the bank, painted at a person's own strength and steps "
+                    "unless strength and steps are set here. hulk_strength and hulk_steps are for an ogre, "
+                    "whose frame is repainted rather than kept. edit is the second pass that makes the face "
+                    "a monster; the first keeps the bank face, which is what tells one orc from another.",
         "scale_by_race": {"dwarf": 0.7}, "broad": ["dwarf"], "body_wide": 1.18,
         "beard_edit": {"strength": 1.0, "steps": 4},
         "_beard_edit": "A long beard on a bank face is painted on afterwards, as Change it does: painted over the "
@@ -1247,9 +1251,11 @@ def monster_edit(settings: dict, text: str, race: str = "", anim: str = "") -> O
         skin_ = re.search(r"[^,:]*\bskin\b[^,]*", low)
         sk_ = skin_.group(0).strip() if skin_ else _EDIT_SKIN.get(kind, "coarse skin")
         who_ = "woman" if re.search(r"\b(female|woman)\b", low) else "man"
-        return (f"Make this {who_} {tpl.replace('{skin}', sk_)}. Paint the whole picture crisp and sharp, the neck, shoulders and clothes in full detail with no haze or smudge. Keep everything else the same: the same "
-                f"person, {'her' if who_ == 'woman' else 'his'} own face shape and features, the clothing, helmet, "
-                f"pose, lighting, background and painting style.", amt, max(1, int(m.get("steps", 8))))
+        return (f"Make this {who_} {tpl.replace('{skin}', sk_)}. Paint the neck, shoulders and clothing in full "
+                f"sharp detail - cloth, leather, fur or bare hide, with folds, seams and edges, never a soft haze "
+                f"or a flat smudge. Keep the same person: {'her' if who_ == 'woman' else 'his'} own face shape and "
+                f"features, any helmet or headgear, and the pose, framing, lighting and painting style.",
+                amt, max(1, int(m.get("steps", 8))))
     rk = "ogre" if kind == "half-ogre" else kind
     words = [w.strip() for w in str((settings.get("race_terms") or {}).get(rk) or "").split(":")[-1].split(",")[1:] if w.strip()]
     words = [w for w in words if not re.search(r"\b(not|human|close up|tiny head|gigantic)\b", w)][:4]
@@ -1258,9 +1264,12 @@ def monster_edit(settings: dict, text: str, race: str = "", anim: str = "") -> O
         words.append(skin.group(0).split(":")[-1].strip())
     who = "woman" if re.search(r"\b(female|woman)\b", low) else "man"
     feats = ", ".join(words) or "a coarse brutish face"
-    return (f"Make this {who} a coarse brutish {kind}: {feats}. Paint the whole picture crisp and sharp, the neck, shoulders and clothes in full detail with no haze or smudge. Keep everything else the same: the same "
-            f"person, his own face shape and features, the clothing, helmet, pose, lighting, background and painting "
-            f"style.".replace("his own", "her own" if who == "woman" else "his own"), amt, max(1, int(m.get("steps", 8))))
+    return (f"Make this {who} a coarse brutish {kind}: {feats}. Paint the neck, shoulders and clothing in full "
+            f"sharp detail - cloth, leather, fur or bare hide, with folds, seams and edges, never a soft haze or a "
+            f"flat smudge. Keep the same person: his own face shape and features, any helmet or headgear, and the "
+            f"pose, framing, lighting and painting style."
+            .replace("his own", "her own" if who == "woman" else "his own"),
+            amt, max(1, int(m.get("steps", 8))))
 
 
 def bank_steps(settings: dict) -> int:

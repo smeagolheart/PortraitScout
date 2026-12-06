@@ -7380,12 +7380,13 @@ def run_gui() -> None:
         if sx_ in ("male", "female") and not re.search(r"\b(male|female|man|woman|boy|girl)\b", text.lower()):
             text += ", " + sx_                                       # does, for the right pile of faces
         mon0_ = pg_.bank_monster(gs_, text, race) if hasattr(pg_, "bank_monster") else None   # type: ignore[attr-defined]
-        if hasattr(pg_, "bank_fits") and not pg_.bank_fits(text, race) and not (mon0_ and two_v.get()):   # type: ignore[attr-defined]
-            return None, ""                                          # not a person, and nothing will paint it
-            #                                                          into one: a monster's bank face is only
-            #                                                          there for the second pass to work on, so
-            #                                                          with Two passes off it would be left as
-            #                                                          what it is - a human face in green
+        if hasattr(pg_, "bank_fits") and not pg_.bank_fits(text, race) and not mon0_:   # type: ignore[attr-defined]
+            return None, ""                                          # not a person, and no words will paint it
+            #                                                          into one: a beast, the undead, a ghost
+            #   A monster takes its bank face with Two passes off as well. It used to be held back for the
+            #   second pass, on the reasoning that one pass would leave a human face in green - but one pass
+            #   at a person's own strength is a face, and without it there is no start picture at all: the
+            #   engine paints from the words alone, and the words give one orc however they are varied.
         p_ = pg_.bank_pick(gs_, race, text)                        # type: ignore[attr-defined]
         data = init_bytes(str(p_)) if p_ else None
         if data and hasattr(pg_, "bank_fill"):                       # its blurred padding painted over
