@@ -1527,8 +1527,12 @@ def bank_body(settings: dict, face: str = "", text: str = "") -> Optional[bytes]
     if sex == "female" and any(re.search(rf"\b{re.escape(str(b_))}\b", low_)
                                for b_ in ((settings.get("face_bank") or {}).get("broad") or [])):
         sex = "male"
+    only = [str(x).lower() for x in ((settings.get("face_bank") or {}).get("bodies") or []) if not str(x).startswith("_")]
     try:
         got = [f for f in d.iterdir() if f.suffix.lower() in _FACE_EXT and (not sex or f.stem.startswith(sex + "_"))]
+        if only:                                                 # face_bank.bodies: which of them to use. Five
+            kept = [f for f in got if f.stem.lower() in only]    # of the eight wear a laced front, and the
+            got = kept or got                                    # painting puts it on whoever starts from one
         if not got:
             return None
         raw = random.choice(got).read_bytes()
