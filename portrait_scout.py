@@ -9629,8 +9629,11 @@ def run_gui() -> None:
                 if short_nm != nm3_:
                     tooltip(nl_, nm3_)
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
-                tk.Label(row_, text="Copies", bg=CARD, fg="#666").pack(side="left", padx=(6, 4))
-                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v)
+                most_n = max(0, len(sp_) - 1)                        # every place but the first
+                all_b = ttk.Button(row_, text="All", width=6)
+                all_b.pack(side="left", padx=(6, 0))
+                tk.Label(row_, text="Copies", bg=CARD, fg="#666").pack(side="left", padx=(10, 4))
+                sp_box = ttk.Spinbox(row_, from_=0, to=max(1, most_n), width=4, textvariable=n_v)
                 sp_box.pack(side="left")
                 tooltip(sp_box, f"How many of its {len(sp_)} places get a creature file of their own. 0 leaves "
                                 f"the game as it is; {len(sp_) - 1} gives every place but the first its own. "
@@ -9668,9 +9671,12 @@ def run_gui() -> None:
                 ign_note.pack(side="left")
 
                 def set_n(k_: int, rr: dict = r_, v_: tk.StringVar = n_v, lab_: object = want_lab,
-                          btn: object = go_) -> None:
+                          btn: object = go_, ab: object = all_b, top: int = most_n) -> None:
                     """How many copies, written where it stands. No redraw: going down a long list, a page
-                    that jumps back to the top on every button is worse than a row that waits to move."""
+                    that jumps back to the top on every button is worse than a row that waits to move.
+
+                    The one button says what pressing it will do, so All becomes None once they are all
+                    asked for - which is the undo, and the only way back anyone wants after pressing All."""
                     k_ = max(0, min(k_, len(clone_spots(rr)) - 1))
                     set_clones(rr, k_)
                     v_.set(str(k_))
@@ -9679,7 +9685,12 @@ def run_gui() -> None:
                                         if left_ > 0 else
                                         (f"   {k_} copies, each with a picture" if k_ else ""))
                     btn.state(["!disabled" if k_ else "disabled"])   # type: ignore[attr-defined]
+                    ab.configure(text="None" if k_ >= top else "All")          # type: ignore[attr-defined]
                     show_lost()                                      # the counts, without drawing the list
+                all_b.configure(command=lambda: set_n(0 if int(n_v.get() or 0) >= most_n else most_n))
+                tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
+                               f"first, which keeps the one the game has - {most_n} of them. Press it again "
+                               "to put it back to none.")
                 def typed(_e: object = None, v: tk.StringVar = n_v, rr: dict = r_) -> None:
                     """Whatever is in the box, read as a number - it can be typed in, not only stepped."""
                     try:
