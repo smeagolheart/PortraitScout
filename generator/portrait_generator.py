@@ -1051,17 +1051,20 @@ def bank_root(settings: dict) -> Path:
 
 def bank_scale(settings: dict, text: str = "") -> float:
     """How big a bank face is painted, against the bank picture: below 1 for a little more head and shoulders.
-    A stout race's own (face_bank.scale_by_race: a dwarf's head at a human's size sat on a body too small)."""
+    A stout race's own (face_bank.scale_by_race: a dwarf's head at a human's size sat on a body too small).
+
+    Not far below 1. At 0.62 the photo ended at 0.55 of the frame height, so 45% of the start picture was fill,
+    and a small head on an enormous body came back painted."""
     fb = settings.get("face_bank") or {}
     try:
-        base = float(fb.get("scale", 0.8))
+        base = float(fb.get("scale", 0.9))
         for race_, sc_ in (fb.get("scale_by_race") or {}).items():
             if not str(race_).startswith("_") and re.search(rf"\b{re.escape(str(race_))}\b", str(text or "").lower()):
                 base = float(sc_)
                 break
         return max(0.5, min(1.0, base))
     except (TypeError, ValueError):
-        return 0.8
+        return 0.9
 
 
 def bank_strength(settings: dict) -> float:
