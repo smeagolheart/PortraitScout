@@ -9409,7 +9409,16 @@ def run_gui() -> None:
         def redraw() -> None:
             all_ = [(r_, clone_spots(r_)) for r_ in sorted_rows(False)
                     if rowkey(r_) in props and len(clone_spots(r_)) > 1]
-            crowd = [t for t in all_ if not is_ok(f"copy:{rowkey(t[0])}")]
+            fin, crowd = [], []
+            for t_ in all_:
+                if is_ok(f"copy:{rowkey(t_[0])}"):
+                    continue
+                want_ = clones_wanted(t_[0])
+                if want_ and len(clones_for(t_[0])) >= want_:        # every copy has a picture: done with
+                    fin.append((str(t_[0].get("name") or ""), f"{want_} copies, each with a picture of its own"))
+                else:
+                    crowd.append(t_)
+            state["copy_done"] = fin
             if all_:
                 hd_ = tk.Frame(inner_, bg=PANEL)
                 hd_.pack(fill="x", padx=14, pady=(16, 0))
@@ -9445,12 +9454,22 @@ def run_gui() -> None:
                 nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
                 most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
                 got_ = len(clones_for(r_))
+                want_ = clones_wanted(r_)
                 tk.Label(row_, text=f"  - stands {len(sp_)} times, {most_} of them in one place; "
-                                    f"{int(r_.get('lines') or 0)} lines of dialogue"
-                                    + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
-                                       if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
+                                    f"{int(r_.get('lines') or 0)} lines of dialogue", bg=CARD,
+                         fg="#666").pack(side="left")
+                if want_:
+                    tk.Label(row_, text=f"   {want_ - got_} of {want_} copies still want a picture",
+                             bg=CARD, fg="#8a6d00", font=("TkDefaultFont", 9, "bold")).pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
                 again = lambda: (state.get("fix_redraw") or (lambda: None))()   # noqa: E731
+                if clones_wanted(r_):                                # where to go and give them their faces
+                    go_ = ttk.Button(row_, text="Fill in", width=7,
+                                     command=lambda t=nm3_: (search_var.set(t), view_var.set("gallery"),
+                                                             show_view()))
+                    go_.pack(side="right", padx=(10, 0))
+                    tooltip(go_, "Find this creature and its copies in the gallery, where each can be proposed "
+                                 "for like any other. The copies are named \u201c(copy 2)\u201d and so on.")
                 pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
                 tooltip(pk_, "Show the picture proposed for this creature.")
@@ -9723,7 +9742,8 @@ def run_gui() -> None:
                     if not (k_.startswith("clash:") and k_[6:] in clash)
                     and not (k_.startswith("lost:") and k_[5:] in lost) and k_ not in live_}
             okd = [k_ for k_ in ok_list() if k_ != "mixed:*"]
-            if done or okd:
+            fin_ = list(state.get("copy_done") or [])
+            if done or okd or fin_:
                 tk.Label(inner, text="Settled", bg=PANEL, fg="#1a7f37",
                          font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14, pady=(18, 0))
                 box_ = tk.Frame(inner, bg=CARD, bd=1, relief="solid")
@@ -9736,6 +9756,13 @@ def run_gui() -> None:
                     tk.Label(l2_, text=f"  {name_of.get(who2_, who2_)}", bg=CARD, fg="#333",
                              font=("TkDefaultFont", 9, "bold")).pack(side="left")
                     tk.Label(l2_, text=f"  - {what_}", bg=CARD, fg="#666").pack(side="left")
+                for nm4_, what4_ in sorted(fin_):
+                    l2_ = tk.Frame(box_, bg=CARD)
+                    l2_.pack(fill="x", padx=10, pady=3)
+                    tk.Label(l2_, text="\u2713", bg=CARD, fg="#1a7f37").pack(side="left")
+                    tk.Label(l2_, text=f"  {nm4_}", bg=CARD, fg="#333",
+                             font=("TkDefaultFont", 9, "bold")).pack(side="left")
+                    tk.Label(l2_, text=f"  - {what4_}", bg=CARD, fg="#666").pack(side="left")
                 for k2_ in sorted(okd):
                     l2_ = tk.Frame(box_, bg=CARD)
                     l2_.pack(fill="x", padx=10, pady=3)
