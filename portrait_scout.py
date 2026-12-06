@@ -9618,14 +9618,13 @@ def run_gui() -> None:
                 pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
                 tooltip(pk_, "Show the picture proposed for this creature.")
-                vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))   # between All and View
-                ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
-                                     activebackground=CARD, selectcolor=CARD,
-                                     command=lambda rr=r_, v=vi_: (ok_set(f"copy:{rowkey(rr)}", v.get()),
-                                                                   (state.get("fix_redraw") or (lambda: None))()))
+                ci_ = ttk.Button(row_, text="Ignore", width=7,       # between All and View, as the rest are:
+                                 command=lambda rr=r_: (ok_set(f"copy:{rowkey(rr)}", True),   # a tick showing
+                                                        (state.get("fix_redraw")             # a state nothing
+                                                         or (lambda: None))()))               # else showed
                 ci_.pack(side="right", padx=(10, 0))
-                tooltip(ci_, "Leave this creature out of the list. It goes down to Settled, where unticking "
-                             "brings it back.")
+                tooltip(ci_, "Leave this creature out of the list. It goes down to Settled, where it can be "
+                             "brought back.")
                 all_b = ttk.Button(row_, text="All", width=4,
                                    command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), again()))
                 all_b.pack(side="right", padx=(6, 0))
@@ -9715,14 +9714,13 @@ def run_gui() -> None:
             lost, clash, mixed = listed_lost(), prop_clashes(), prop_mixed()
             name_of = {rowkey(o): str(o.get("name") or "") for o in all_rows()}
             def tick(parent: object, key: str, kind: str = "") -> None:
-                """Ignore: I have looked at this one and I do not mind it."""
-                v_ = tk.BooleanVar(value=is_ok(key))
-                cb_ = tk.Checkbutton(parent, text="Ignore", variable=v_, bg=CARD, fg="#666",
-                                     activebackground=CARD, selectcolor=CARD,
-                                     command=lambda: (ok_set(key, v_.get()), update_prop_label(), redraw()))
+                """Ignore: I have looked at this one and I do not mind it. A button, as the rest of the row
+                is - a tick box that only ever goes one way was showing a state nothing else showed."""
+                cb_ = ttk.Button(parent, text="Ignore", width=7,
+                                 command=lambda: (ok_set(key, True), update_prop_label(), redraw()))
                 cb_.pack(side="right")
-                tooltip(cb_, "Leave this one as it is and stop counting it. Tick \u201cShow ignored\u201d at the "
-                             "top to find it again.")
+                tooltip(cb_, "Leave this one as it is and stop counting it. It goes down to Settled, where "
+                             "Restore brings it back.")
             same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
             lost = {k_: v_ for k_, v_ in lost.items() if not is_ok(f"lost:{k_}", "lost")}
             clash = {c_: v_ for c_, v_ in clash.items() if not is_ok(f"clash:{c_}", "clash")}
@@ -9963,25 +9961,21 @@ def run_gui() -> None:
                     tk.Label(l2_, text=f"  {name_of.get(who2_, who2_)}", bg=CARD, fg="#333",
                              font=("TkDefaultFont", 9, "bold")).pack(side="left")
                     tk.Label(l2_, text="  - ignored", bg=CARD, fg="#888").pack(side="left")
-                    v2_ = tk.BooleanVar(value=True)
-                    cb2_ = tk.Checkbutton(l2_, text="Ignore", variable=v2_, bg=CARD, fg="#666",
-                                          activebackground=CARD, selectcolor=CARD,
-                                          command=lambda key=k2_, v=v2_: (ok_set(key, v.get()), redraw()))
+                    cb2_ = ttk.Button(l2_, text="Restore", width=8,
+                                      command=lambda key=k2_: (ok_set(key, False), redraw()))
                     cb2_.pack(side="right")
-                    tooltip(cb2_, "Untick to list it again.")
+                    tooltip(cb2_, "List it again.")
                 for k5_ in ign_[:ign_cap]:                         # creatures told to want no portrait at all
                     l2_ = tk.Frame(box_, bg=CARD)
                     l2_.pack(fill="x", padx=10, pady=3)
                     tk.Label(l2_, text=f"  {name_of.get(k5_, k5_)}", bg=CARD, fg="#333",
                              font=("TkDefaultFont", 9, "bold")).pack(side="left")
                     tk.Label(l2_, text="  - ignored, wants no portrait", bg=CARD, fg="#888").pack(side="left")
-                    v5_ = tk.BooleanVar(value=True)
-                    cb5_ = tk.Checkbutton(l2_, text="Ignore", variable=v5_, bg=CARD, fg="#666",
-                                          activebackground=CARD, selectcolor=CARD,
-                                          command=lambda kk=k5_: (set_skipped(rows2_[kk], False), redraw())
-                                          if kk in rows2_ else None)
+                    cb5_ = ttk.Button(l2_, text="Restore", width=8,
+                                      command=lambda kk=k5_: (set_skipped(rows2_[kk], False), redraw())
+                                      if kk in rows2_ else None)
                     cb5_.pack(side="right")
-                    tooltip(cb5_, "Untick to list it again.")
+                    tooltip(cb5_, "List it again, and give it a portrait after all.")
                 if len(ign_) > ign_cap:
                     tk.Label(box_, text=f"  ... and {len(ign_) - ign_cap} more ignored. Tick “Ignored” "
                                         f"under Filters to see them all.", bg=CARD,
