@@ -10424,9 +10424,21 @@ def run_gui() -> None:
             tooltip(back_b, "Back to the creature you came from, with whatever you proposed on its card.")
 
             def gal_at() -> Tuple[List[dict], int]:
-                """The creatures as the gallery has them now, and where this one stands among them."""
+                """The creatures to walk, and where this one stands among them.
+
+                The gallery's own list, or the whole mod when this creature is not in it - opened from a
+                search that has since been cleared, say."""
                 rows_ = sorted_rows()
-                return rows_, next((i_ for i_, o_ in enumerate(rows_) if rowkey(o_) == key), -1)
+                at_ = next((i_ for i_, o_ in enumerate(rows_) if rowkey(o_) == key), -1)
+                if at_ < 0:
+                    rows_ = sorted_rows(False)
+                    at_ = next((i_ for i_, o_ in enumerate(rows_) if rowkey(o_) == key), -1)
+                return rows_, at_
+
+            all_, at0_ = gal_at()                                    # the list as it was when this one opened:
+            #   held, not looked up again. With the No portrait filter on, proposing a picture takes the
+            #   creature out of the gallery - and out from under its own feet, so Next had nowhere to count
+            #   from and did nothing. Walking the list you started down is what was wanted anyway.
 
             def gal_step(d_: int) -> None:
                 """On to the next creature, or back to the one before, without going by way of the gallery -
@@ -10436,11 +10448,8 @@ def run_gui() -> None:
                 creature: the binding outlives the window it was made in."""
                 if view_var.get() != "generate" or state.get("gen_row") is not r:
                     return
-                rows_, at_ = gal_at()
-                if 0 <= at_ + d_ < len(rows_) and at_ >= 0:
-                    open_propose(rows_[at_ + d_], after, parent)
-
-            all_, at0_ = gal_at()                                    # grayed at the ends of the list
+                if 0 <= at0_ + d_ < len(all_) and at0_ >= 0:
+                    open_propose(all_[at0_ + d_], after, parent)
             nx_ = ttk.Button(head_, text="▶", width=3, command=lambda: gal_step(1),
                              state="normal" if 0 <= at0_ < len(all_) - 1 else "disabled")
             nx_.pack(side="right")                                   # packed right first, so it sits outermost
