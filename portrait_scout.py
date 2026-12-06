@@ -12026,6 +12026,9 @@ def run_gui() -> None:
                 c["cell"].destroy()
                 cells.remove(c)
             relayout()
+            state["pool_files"] = None                               # the strip was still offering what was just
+            fill_spares()                                            # deleted, and taking one asked to copy a
+            #                                                          file that is no longer there
             if used and not os.path.exists(cur):
                 props.pop(key, None)
                 persist_props()
