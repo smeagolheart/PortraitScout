@@ -9498,6 +9498,14 @@ def run_gui() -> None:
                 pk_ = ttk.Button(row_, text="View", width=5, command=lambda rr=r_: peek(rr))
                 pk_.pack(side="right", padx=(10, 0))                 # the far right of the row, past All
                 tooltip(pk_, "Show the picture proposed for this creature.")
+                vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))   # between All and View
+                ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
+                                     activebackground=CARD, selectcolor=CARD,
+                                     command=lambda rr=r_, v=vi_: (ok_set(f"copy:{rowkey(rr)}", v.get()),
+                                                                   (state.get("fix_redraw") or (lambda: None))()))
+                ci_.pack(side="right", padx=(10, 0))
+                tooltip(ci_, "Leave this creature out of the list. It goes down to Settled, where unticking "
+                             "brings it back.")
                 all_b = ttk.Button(row_, text="All", width=4,
                                    command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), again()))
                 all_b.pack(side="right", padx=(6, 0))
@@ -9514,14 +9522,6 @@ def run_gui() -> None:
                 tooltip(sp_box, "How many of its places get a creature file of their own. 0 leaves the game as "
                                 "it is. Each copy starts with no picture and is left out of the export until "
                                 "one is chosen for it, so nothing is settled with a picture you turned down.")
-                vi_ = tk.BooleanVar(value=is_ok(f"copy:{rowkey(r_)}"))
-                ci_ = tk.Checkbutton(row_, text="Ignore", variable=vi_, bg=CARD, fg="#666",
-                                     activebackground=CARD, selectcolor=CARD,
-                                     command=lambda rr=r_, v=vi_: (ok_set(f"copy:{rowkey(rr)}", v.get()),
-                                                                   (state.get("fix_redraw") or (lambda: None))()))
-                ci_.pack(side="right", padx=(10, 0))
-                tooltip(ci_, "Leave this creature out of the list. Tick \u201cShow ignored\u201d at the top to "
-                             "find it again.")
         redraw()
 
     def build_fix() -> None:
