@@ -11183,8 +11183,15 @@ def run_gui() -> None:
         fold_gen()
         tooltip(sel_btn, "Use a picture you already have instead of generating one. It joins the candidates below, "
                          "so the crop box works on it the same way.")
+        #   What this creature stands at, said where "Proposed portrait: ..." is said after Use this. Coming
+        #   back to a creature put the opening hint there instead, and a window that says nothing about a
+        #   proposal reads as one that has none - the name is up in the header and the card is framed green,
+        #   but the line under the toolbar is what the eye goes to.
+        _open_prop = "" if generic else str(props.get(key) or "")
         gstat = tk.StringVar(value="Type what the portrait should show, then press Generate." if generic else
-                             "Description comes from the creature's gender, race and animation type - edit it freely.")
+                             (f"Proposed portrait: {Path(_open_prop).name}" if _open_prop else
+                              "Description comes from the creature's gender, race and animation type - "
+                              "edit it freely."))
 
         def prompt_now(more: str = "", trim: bool = False) -> Tuple[str, str]:
             """trim: the picture starts from a bank face, so the words that paint a face of their own go."""
