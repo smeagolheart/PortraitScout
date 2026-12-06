@@ -9300,8 +9300,31 @@ def run_gui() -> None:
                 out.append((r, how_))
         return out
 
+    def ok_list() -> List[str]:
+        """Problems you have looked at and decided you do not mind."""
+        res = state["res"]
+        return [] if not res else [k for k in ((st.get("problems_ok") or {}).get(str(res["mod"])) or []) if k]   # type: ignore[index]
+
+    def ok_set(key: str, on: bool) -> None:
+        res = state["res"]
+        if not res:
+            return
+        lst = ok_list()
+        if on and key not in lst:
+            lst.append(key)
+        elif not on and key in lst:
+            lst.remove(key)
+        st.setdefault("problems_ok", {})[str(res["mod"])] = lst      # type: ignore[index]
+        save_settings(st)
+
+    def is_ok(key: str, kind: str = "") -> bool:
+        lst = ok_list()
+        return key in lst or (bool(kind) and f"{kind}:*" in lst)
+
     def problem_count() -> Tuple[int, int, int]:
-        return len(listed_lost()), len(prop_clashes()), len(prop_mixed())
+        return (sum(1 for k_ in listed_lost() if not is_ok(f"lost:{k_}", "lost")),
+                sum(1 for c_ in prop_clashes() if not is_ok(f"clash:{c_}", "clash")),
+                sum(1 for r_, _h in prop_mixed() if not is_ok(f"mixed:{rowkey(r_)}", "mixed")))
 
     def copy_text(txt: str) -> None:
         root.clipboard_clear()
@@ -9365,6 +9388,15 @@ def run_gui() -> None:
                                     + (f"; {got_} of {clones_wanted(r_)} copies have a picture"
                                        if clones_wanted(r_) else ""), bg=CARD, fg="#666").pack(side="left")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
+                all_b = ttk.Button(row_, text="All", width=4,
+                                   command=lambda rr=r_, k=len(sp_): (set_clones(rr, k - 1), redraw()))
+                all_b.pack(side="right", padx=(6, 0))
+                tooltip(all_b, f"A creature file of its own for every one of its {len(sp_)} places but the "
+                               "first, which keeps the one the game has.")
+                none_b = ttk.Button(row_, text="None", width=5,
+                                    command=lambda rr=r_: (set_clones(rr, 0), redraw()))
+                none_b.pack(side="right", padx=(6, 0))
+                tooltip(none_b, "Leave this creature as the game has it.")
                 sp_box = ttk.Spinbox(row_, from_=0, to=max(1, len(sp_) - 1), width=4, textvariable=n_v,
                                      command=lambda rr=r_, v=n_v: (set_clones(rr, int(v.get() or 0)), None))
                 sp_box.pack(side="right")
@@ -9396,15 +9428,48 @@ def run_gui() -> None:
         can.pack(side="left", fill="both", expand=True)
         bar_.pack(side="right", fill="y")
 
+        show_ok = tk.BooleanVar(value=False)
+
         def redraw() -> None:
             for w_ in inner.winfo_children():
                 w_.destroy()
             lost, clash, mixed = listed_lost(), prop_clashes(), prop_mixed()
             name_of = {rowkey(o): str(o.get("name") or "") for o in all_rows()}
+            def tick(parent: object, key: str, kind: str = "") -> None:
+                """Ignore: I have looked at this one and I do not mind it."""
+                v_ = tk.BooleanVar(value=is_ok(key))
+                cb_ = tk.Checkbutton(parent, text="Ignore", variable=v_, bg=CARD, fg="#666",
+                                     activebackground=CARD, selectcolor=CARD,
+                                     command=lambda: (ok_set(key, v_.get()), update_prop_label(), redraw()))
+                cb_.pack(side="right")
+                tooltip(cb_, "Leave this one as it is and stop counting it. Tick \u201cShow ignored\u201d at the "
+                             "top to find it again.")
+            same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
+            if not show_ok.get():                                    # the ones you said you do not mind
+                lost = {k_: v_ for k_, v_ in lost.items() if not is_ok(f"lost:{k_}", "lost")}
+                clash = {c_: v_ for c_, v_ in clash.items() if not is_ok(f"clash:{c_}", "clash")}
+                mixed = [(r_, h_) for r_, h_ in mixed if not is_ok(f"mixed:{rowkey(r_)}", "mixed")]
+                same_ = {c_: v_ for c_, v_ in same_.items() if c_ in clash}
+            top_ = tk.Frame(inner, bg=PANEL)
+            top_.pack(fill="x", padx=12, pady=(8, 0))
+            n_ok = len(ok_list())
+            cb0 = tk.Checkbutton(top_, text=f"Show ignored ({n_ok})", variable=show_ok, bg=PANEL, fg="#666",
+                                 activebackground=PANEL, selectcolor=PANEL, command=redraw)
+            cb0.pack(side="left")
+            tooltip(cb0, "Show the ones you have ticked Ignore on, so you can change your mind.")
+            if mixed and not is_ok("mixed:*"):
+                b0 = ttk.Button(top_, text="Ignore these all",
+                                command=lambda: (ok_set("mixed:*", True), update_prop_label(), redraw()))
+                b0.pack(side="right")
+                tooltip(b0, "Stop counting every \u201cone picture for creatures that are not alike\u201d, now "
+                            "and later. Untick Show ignored to bring them back.")
+            elif is_ok("mixed:*"):
+                b0 = ttk.Button(top_, text="Count these again",
+                                command=lambda: (ok_set("mixed:*", False), update_prop_label(), redraw()))
+                b0.pack(side="right")
             if not lost and not clash and not mixed:
                 tk.Label(inner, text="Nothing to fix. These proposals will export cleanly.", bg=PANEL,
                          fg="#1a7f37", font=("TkDefaultFont", 11, "bold")).pack(anchor="w", padx=14, pady=20)
-            same_ = {c_: clash_same(c_, v_) for c_, v_ in clash.items()}
             mixed_ = [c_ for c_ in clash if not same_[c_]]
             if len(clash) - len(mixed_) > 1:
                 hd_ = tk.Frame(inner, bg=PANEL)
@@ -9426,6 +9491,7 @@ def run_gui() -> None:
                 cb_.pack(side="left")
                 cb_.bind("<Button-1>", lambda e, c=cre: copy_text(c))
                 tooltip(cb_, "Click to copy the creature file name, to search for it in Gallery or Propose.")
+                tick(head, f"clash:{cre}", "clash")
                 tk.Label(head, text=(f"  - the same creature speaks in {len(who)} conversations. Either picture "
                                      "suits it - click one." if same_.get(cre) else
                                      f"  - {len(who)} creatures of different kinds want this one creature file. "
@@ -9500,6 +9566,7 @@ def run_gui() -> None:
                 b_ = ttk.Button(row_, text="Declone",
                                 command=lambda rr=r_: (toggle_declone(rr), refresh_table_only(), redraw()))
                 b_.pack(side="right")
+                tick(row_, f"mixed:{rowkey(r_)}", "mixed")
                 tooltip(b_, f"List them one by one, so each can have its own. {how_}")
                 tk.Label(card, text=how_, bg=CARD, fg="#666", wraplength=900, justify="left",
                          anchor="w").pack(fill="x", padx=10, pady=(0, 8))
@@ -9532,6 +9599,7 @@ def run_gui() -> None:
                 else:
                     tk.Label(row_, text="nothing like it is left - propose another",
                              bg=CARD, fg="#888").pack(side="right")
+                tick(row_, f"lost:{k_}", "lost")
             update_prop_label()
 
         redraw()
