@@ -10422,6 +10422,38 @@ def run_gui() -> None:
                                 command=lambda: (view_var.set(back_to), show_view()))
             back_b.pack(side="left", padx=(0, 10))
             tooltip(back_b, "Back to the creature you came from, with whatever you proposed on its card.")
+
+            def gal_at() -> Tuple[List[dict], int]:
+                """The creatures as the gallery has them now, and where this one stands among them."""
+                rows_ = sorted_rows()
+                return rows_, next((i_ for i_, o_ in enumerate(rows_) if rowkey(o_) == key), -1)
+
+            def gal_step(d_: int) -> None:
+                """On to the next creature, or back to the one before, without going by way of the gallery -
+                a dozen copies of a monk are a dozen trips otherwise.
+
+                The keys are bound application-wide, so this checks it is still the Propose tab showing this
+                creature: the binding outlives the window it was made in."""
+                if view_var.get() != "generate" or state.get("gen_row") is not r:
+                    return
+                rows_, at_ = gal_at()
+                if 0 <= at_ + d_ < len(rows_) and at_ >= 0:
+                    open_propose(rows_[at_ + d_], after, parent)
+
+            all_, at0_ = gal_at()                                    # grayed at the ends of the list
+            nx_ = ttk.Button(head_, text="▶", width=3, command=lambda: gal_step(1),
+                             state="normal" if 0 <= at0_ < len(all_) - 1 else "disabled")
+            nx_.pack(side="right")                                   # packed right first, so it sits outermost
+            pv_ = ttk.Button(head_, text="◀", width=3, command=lambda: gal_step(-1),
+                             state="normal" if at0_ > 0 else "disabled")
+            pv_.pack(side="right", padx=(0, 2))
+            if at0_ >= 0:
+                ttk.Label(head_, text=f"{at0_ + 1} of {len(all_)}  ",
+                          foreground="#888").pack(side="right", padx=(10, 0))
+            tooltip(nx_, "The next creature in the gallery, without going back to it. Alt+Right does the same.")
+            tooltip(pv_, "The creature before this one in the gallery. Alt+Left does the same.")
+            dlg.bind_all("<Alt-Right>", lambda e: gal_step(1), add=False)
+            dlg.bind_all("<Alt-Left>", lambda e: gal_step(-1), add=False)
         nm_lab = ttk.Label(head_, text=r["name"], font=("TkDefaultFont", 11, "bold"),
                            cursor="" if generic else "hand2")
         nm_lab.pack(side="left")
