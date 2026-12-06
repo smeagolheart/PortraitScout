@@ -6926,7 +6926,7 @@ def run_gui() -> None:
                             break
                         words_ = pg_.vary_words(rnd_, gs_, desc_) if vary_ and hasattr(pg_, "vary_words") else ""   # type: ignore[attr-defined]
                         pr_, ng_ = auto_prompt(pg_, gs_, style_, desc_, words_)
-                        ini_, src_ = start_pick(pg_, gs_, str(r.get("race") or ""), desc_, pr_, r)
+                        ini_, src_ = start_pick(pg_, gs_, str(r.get("race") or ""), desc_, pr_, r, style_)
                         if ini_ and bank_person(pg_, gs_, src_, desc_, str(r.get("race") or "")):
                             pr_, ng_ = auto_prompt(pg_, gs_, style_, pg_.bank_trim(gs_, desc_),   # type: ignore[attr-defined]
                                                    pg_.bank_trim(gs_, words_) if words_ else words_)   # type: ignore[attr-defined]
@@ -7190,13 +7190,26 @@ def run_gui() -> None:
         except Exception:  # noqa: BLE001
             return None
 
+    def style_no_person(gs_: dict, name: str) -> bool:
+        """A style that says the picture is not of a person: Animal (no person), Thing (no person), or any
+        style whose own words say so. A photograph of a face is no use to it."""
+        if "no person" in str(name or "").lower():
+            return True
+        sty_ = (gs_.get("styles") or {}).get(str(name or "")) or {}
+        txt_ = " ".join(str(v) for k_, v in sty_.items() if k_ != "_about" and isinstance(v, str)).lower()
+        return any(w in txt_ for w in ("no person", "not a person", "no face"))
+
     def start_pick(pg_: object, gs_: dict, race: str, desc: str, prompt: str,
-                   r: Optional[dict] = None) -> Tuple[Optional[bytes], str]:
+                   r: Optional[dict] = None, style: str = "") -> Tuple[Optional[bytes], str]:
         """What a picture starts from, as Start from says: (bytes, where from) or (None, "") for plain noise. The
         face bank leaves out beasts, monsters, the undead and ghosts; a child only takes a face from faces\\child."""
         mode = start_v.get()
         if mode == "Nothing" or not hasattr(pg_, "bank_pick"):
             return None, ""
+        if mode != "Face bank" and style_no_person(gs_, style):      # an animal or a thing: no face anywhere in
+            return None, ""                                          # it, so a face is the one thing it must not
+        #                                                              start from. Face bank picked by hand is
+        #                                                              asked for, and still obeyed
         if mode == "Its portrait":
             src = own_portrait_src(r)
             data = init_bytes(src) if src else None
@@ -11317,7 +11330,7 @@ def run_gui() -> None:
                                 break
                             words_ = pg.vary_words(rnd_, gs, desc_var.get())   # type: ignore[attr-defined]
                             pr_i, ng_i = prompt_now(words_)
-                            ini_, src_ = start_pick(pg, gs, race_v.get(), desc_var.get(), pr_i, r)
+                            ini_, src_ = start_pick(pg, gs, race_v.get(), desc_var.get(), pr_i, r, style_var.get())
                             if ini_ and bank_person(pg, gs, src_, desc_var.get(), race_v.get()):
                                 pr_i, ng_i = prompt_now(words_, trim=True)   # the photo's face, not the words'
                             eng.generate(pr_i, ng_i, 1,          # type: ignore[attr-defined]
