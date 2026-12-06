@@ -9731,13 +9731,24 @@ def run_gui() -> None:
                 tooltip(ci_, "Leave this creature out of the list. It greys where it is, so the page does not "
                              "jump, and goes down to Settled next time the list is drawn.")
 
-            def lay(rows_: list, head_: str, note_: str = "") -> None:
+            def lay(rows_: list, head_: str, note_: str = "", sort_: bool = False) -> None:
                 """A headed run of rows, longest first. Nothing at all when the list is empty, so a heading
-                never stands over nothing."""
+                never stands over nothing. sort_ puts Refresh on the heading, which draws the list again and
+                lets the rows answered since fall into their sections: they stay put while you work so the
+                page does not jump, and move when you say."""
                 if not rows_:
                     return
-                tk.Label(inner_, text=head_, bg=PANEL, fg="#555",
-                         font=("TkDefaultFont", 10, "bold")).pack(anchor="w", padx=14, pady=(16, 0))
+                hr_ = tk.Frame(inner_, bg=PANEL)
+                hr_.pack(fill="x", padx=14, pady=(16, 0))
+                if sort_:
+                    rb_ = ttk.Button(hr_, text="Refresh", width=8,
+                                     command=lambda: (state.get("fix_redraw") or (lambda: None))())
+                    rb_.pack(side="left", padx=(0, 10))
+                    tooltip(rb_, "Draw the list again, so everything answered since drops to its own section "
+                                 "below. Nothing is lost by leaving it: it sorts itself next time the tab is "
+                                 "opened.")
+                tk.Label(hr_, text=head_, bg=PANEL, fg="#555",
+                         font=("TkDefaultFont", 10, "bold")).pack(side="left")
                 if note_:
                     tk.Label(inner_, text=note_, bg=PANEL, fg="#777", wraplength=900,
                              justify="left").pack(anchor="w", padx=14)
@@ -9746,7 +9757,7 @@ def run_gui() -> None:
 
             lay(crowd, "Declone copy: one creature file standing in several places, so they all wear one face",
                 "Not a problem: the game does this everywhere. Copies are made only where you ask. Leave "
-                "anyone a quest turns on at none - a script naming the original will not see a copy.")
+                "anyone a quest turns on at none - a script naming the original will not see a copy.", True)
             lay(doing, "Decloning: copies asked for, still wanting faces",
                 "Press Fill in to work through them. They drop to Settled once every copy has a picture.")
         redraw()
