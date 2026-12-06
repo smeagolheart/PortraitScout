@@ -8663,8 +8663,15 @@ def run_gui() -> None:
         rc_ = race_pick.get() if filtered else "All"
         if rc_ and rc_ != "All":                                     # one race at a time: the goblins, the dwarves
             rows = [r for r in rows if str(r.get("race") or "").strip().lower() == rc_.lower()]
-        on_ = [fn for lbl, fn in CHIPS if chip_vars[lbl].get()]     # the chips narrow the same view
-        if on_:
+        on_ = [fn for lbl, fn in CHIPS if chip_vars[lbl].get()] if filtered else []
+        if on_:                                                      # the chips narrow the view, nothing more:
+            #                                                          Problems and the export are the whole mod,
+            #                                                          and their screens have no filter bar to
+            #                                                          show a chip that is on, so one left ticked
+            #                                                          in the gallery emptied them silently.
+            #                                                          Party NPCs and Ignored are not view
+            #                                                          filters - they say who wants no portrait -
+            #                                                          so those two still count everywhere.
             rows = [r for r in rows if all(fn(r) for fn in on_)]
         if key == "borrowed":                                    # borrowed faces first, those sharing one together
             rows.sort(key=lambda r: (-int(r.get("lines", 0) or 0), str(r.get("name", "")).lower()))
