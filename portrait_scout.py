@@ -10571,6 +10571,39 @@ def run_gui() -> None:
             w_.pack(in_=left_, **info_)
             w_.lift()                                                # above the frames made after it, or they
             #                                                          hide it (Tk draws a later sibling on top)
+        def entry_menu(ent: object, var: tk.StringVar, what: str) -> None:
+            """Right-click a box you can type in: copy what is in it, or the part of it picked out, and the
+            usual paste and select. Clicking it plainly puts the caret where you clicked, as it should."""
+            def put(txt: str) -> None:
+                """To the clipboard, and say so without printing the whole line back: a description runs to a
+                paragraph, where the shared copier is written for a creature's name."""
+                if not txt:
+                    return
+                root.clipboard_clear()
+                root.clipboard_append(txt)
+                gstat.set(f"Copied {len(txt)} characters: {txt[:48]}" + ("..." if len(txt) > 48 else ""))
+
+            def grab() -> None:
+                try:
+                    put(ent.selection_get())                         # type: ignore[attr-defined]
+                except (tk.TclError, AttributeError):
+                    put(var.get())                                   # nothing picked out: the whole line
+
+            def popup(e: object) -> None:
+                m_ = tk.Menu(dlg, tearoff=0)
+                m_.add_command(label=f"Copy the {what}", command=lambda: put(var.get()))
+                m_.add_command(label="Copy", command=grab)
+                m_.add_separator()
+                m_.add_command(label="Paste", command=lambda: ent.event_generate("<<Paste>>"))   # type: ignore[attr-defined]
+                m_.add_command(label="Select all", command=lambda: (ent.selection_range(0, "end"),   # type: ignore[attr-defined]
+                                                                    ent.focus_set()))               # type: ignore[attr-defined]
+                try:
+                    m_.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
+                finally:
+                    m_.grab_release()
+            for ev_ in ("<Button-3>", "<Button-2>"):                 # right, and the middle button on a Mac
+                ent.bind(ev_, popup)                                 # type: ignore[attr-defined]
+
         dlab = ttk.Label(frm, text="Description:")
         dlab.grid(row=1, column=0, sticky="w")
         desc0 = str(saved.get("desc") or character)
@@ -10579,6 +10612,8 @@ def run_gui() -> None:
         desc_var = tk.StringVar(value=desc0)
         dent = ttk.Entry(frm, textvariable=desc_var)
         dent.grid(row=1, column=1, sticky="ew", padx=6)
+        entry_menu(dent, desc_var, "description")
+        tooltip(dlab, "Right-click the box to copy the description.")
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
         reset_btn = ttk.Button(pickrow, text="\u21bb Reset", width=8, command=lambda: pick_rebuild())
@@ -11070,7 +11105,9 @@ def run_gui() -> None:
                 messagebox.showwarning("Portrait Scout", str(e), parent=dlg)
         ttk.Button(brow, text="\u2922", width=3,
                    command=lambda: big_edit(bg_var, "Background", keep_bg)).pack(side="right", padx=(4, 0))
-        ttk.Entry(brow, textvariable=bg_var).pack(side="left", fill="x", expand=True, padx=(6, 0))
+        bg_ent = ttk.Entry(brow, textvariable=bg_var)
+        bg_ent.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        entry_menu(bg_ent, bg_var, "background")
         fold_lbl = tk.StringVar()
 
         def fold_gen(hide: object = None) -> None:
