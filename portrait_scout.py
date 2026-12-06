@@ -10571,9 +10571,13 @@ def run_gui() -> None:
             w_.pack(in_=left_, **info_)
             w_.lift()                                                # above the frames made after it, or they
             #                                                          hide it (Tk draws a later sibling on top)
-        def entry_menu(ent: object, var: tk.StringVar, what: str) -> None:
+        def entry_menu(ent: object, read: Callable[[], str], what: str,
+                       pick_all: Optional[Callable[[], object]] = None) -> None:
             """Right-click a box you can type in: copy what is in it, or the part of it picked out, and the
-            usual paste and select. Clicking it plainly puts the caret where you clicked, as it should."""
+            usual paste and select. Clicking it plainly puts the caret where you clicked, as it should.
+
+            read says what the whole box holds and pick_all picks all of it, because a one-line Entry and the
+            roomy Text behind the arrow button do both differently."""
             def put(txt: str) -> None:
                 """To the clipboard, and say so without printing the whole line back: a description runs to a
                 paragraph, where the shared copier is written for a creature's name."""
@@ -10587,16 +10591,16 @@ def run_gui() -> None:
                 try:
                     put(ent.selection_get())                         # type: ignore[attr-defined]
                 except (tk.TclError, AttributeError):
-                    put(var.get())                                   # nothing picked out: the whole line
+                    put(read())                                      # nothing picked out: the whole box
 
             def popup(e: object) -> None:
                 m_ = tk.Menu(dlg, tearoff=0)
-                m_.add_command(label=f"Copy the {what}", command=lambda: put(var.get()))
+                m_.add_command(label=f"Copy the {what}", command=lambda: put(read()))
                 m_.add_command(label="Copy", command=grab)
                 m_.add_separator()
                 m_.add_command(label="Paste", command=lambda: ent.event_generate("<<Paste>>"))   # type: ignore[attr-defined]
-                m_.add_command(label="Select all", command=lambda: (ent.selection_range(0, "end"),   # type: ignore[attr-defined]
-                                                                    ent.focus_set()))               # type: ignore[attr-defined]
+                m_.add_command(label="Select all", command=pick_all or (
+                    lambda: (ent.selection_range(0, "end"), ent.focus_set())))   # type: ignore[attr-defined]
                 try:
                     m_.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
                 finally:
@@ -10612,7 +10616,7 @@ def run_gui() -> None:
         desc_var = tk.StringVar(value=desc0)
         dent = ttk.Entry(frm, textvariable=desc_var)
         dent.grid(row=1, column=1, sticky="ew", padx=6)
-        entry_menu(dent, desc_var, "description")
+        entry_menu(dent, desc_var.get, "description")
         tooltip(dlab, "Right-click the box to copy the description.")
         dbtn = ttk.Frame(frm)
         dbtn.grid(row=1, column=2)
@@ -10637,6 +10641,8 @@ def run_gui() -> None:
             t.pack(fill="both", expand=True, padx=8, pady=8)
             t.insert("1.0", var.get())
             t.focus_set()
+            entry_menu(t, lambda: t.get("1.0", "end-1c"), title.lower(),
+                       lambda: (t.tag_add("sel", "1.0", "end-1c"), t.focus_set()))
 
             def ok(_e: object = None) -> str:
                 var.set(" ".join(t.get("1.0", "end-1c").split()))
@@ -11107,7 +11113,7 @@ def run_gui() -> None:
                    command=lambda: big_edit(bg_var, "Background", keep_bg)).pack(side="right", padx=(4, 0))
         bg_ent = ttk.Entry(brow, textvariable=bg_var)
         bg_ent.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        entry_menu(bg_ent, bg_var, "background")
+        entry_menu(bg_ent, bg_var.get, "background")
         fold_lbl = tk.StringVar()
 
         def fold_gen(hide: object = None) -> None:
