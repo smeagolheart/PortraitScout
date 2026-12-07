@@ -11893,7 +11893,7 @@ def run_gui() -> None:
             use(src_)
             gstat.set(f"The proposal follows the crop: cut again from {Path(src_).name}.")
 
-        restyle = {"path": "", "k": 0.75}                             # Generate starts from this picture
+        restyle = {"path": "", "k": 0.75, "face": False}               # Generate starts from this picture
 
         def restyle_steps(k: float) -> int:
             """Steps enough that a restyle actually repaints.
@@ -11905,6 +11905,27 @@ def run_gui() -> None:
             an edit for eight. This asks for as many as it takes to leave six after the strength has taken
             its cut, which is what the bank gets."""
             return max(6, min(30, int(round(6 / max(0.2, min(1.0, k))))))
+
+        def restyle_face(body: bytes) -> Optional[bytes]:
+            """The restyled picture with a face from the bank laid over it, or None when there is no face to
+            lay - a beast, a ghost, a race the bank has nothing for. The picture plays the part the painted
+            bodies in faces/_bodies play for an ordinary bank start: it gives the shoulders, the clothes and
+            the light, and the bank gives the head."""
+            try:
+                face_p = pg.bank_pick(gs, race_v.get(), desc_var.get())   # type: ignore[attr-defined]
+                if not face_p:
+                    return None
+                mon_ = pg.bank_monster(gs, desc_var.get(), race_v.get())   # type: ignore[attr-defined]
+                #   Smaller than an ordinary bank start. The painted bodies in faces/_bodies are drawn for a
+                #   face to fill, where a portrait already has a head of its own: at the bank's own scale the
+                #   photograph covered the hood and most of the shoulders, and there was nothing of the
+                #   picture left to keep. Smaller, it lands where the head was and the clothes come through.
+                sc_ = max(0.4, min(0.7, pg.bank_scale(gs, desc_var.get()) * 0.7))   # type: ignore[attr-defined]
+                return pg.bank_fill(Path(str(face_p)).read_bytes(), body,   # type: ignore[attr-defined]
+                                    sc_, blur=float(mon_[2]) if mon_ else 0.0,
+                                    spread=bank_spread(pg, gs), face_only=False)
+            except Exception:  # noqa: BLE001 - no bank, no Pillow, a picture it cannot read
+                return None
 
         gen_q: List[Tuple[str, Callable[[], None]]] = []             # what is waiting for the engine
         gen_busy: Dict[str, object] = {"on": False, "what": ""}
@@ -11937,8 +11958,8 @@ def run_gui() -> None:
                         pass
             threading.Thread(target=wrap, daemon=True).start()
 
-        def restyle_from(path: str, k: float = 0.0) -> None:
-            restyle.update(path=path, k=k)
+        def restyle_from(path: str, k: float = 0.0, face: bool = False) -> None:
+            restyle.update(path=path, k=k, face=bool(face and path))
             p_guard["on"] = True                                     # Start from shows it, and its number is the
             try:                                                     # restyle's strength to fine-tune
                 p_box.config(values=START_FROM + (["This picture"] if path else []))   # type: ignore[attr-defined]
@@ -11946,9 +11967,12 @@ def run_gui() -> None:
                 p_sk.set(f"{k:.2f}" if path else start_k.get())
             finally:
                 p_guard["on"] = False
-            gstat.set(f"Generate now starts from {Path(path).name} at strength {k:.2f} (fine-tune it beside Start "
-                      "from): the description and style repaint it, keeping its face and pose. Pick another Start "
-                      "from, or right-click it again, to stop." if path else
+            gstat.set((f"Generate now starts from {Path(path).name} at strength {k:.2f} (fine-tune it beside "
+                       "Start from): the description and style repaint it, "
+                       + ("a face from the bank over its shoulders each time, so each one is somebody else "
+                          "in the same clothes and pose." if restyle["face"] else
+                          "keeping its face and pose.")
+                       + " Pick another Start from, or right-click it again, to stop.") if path else
                       "Generate paints new pictures again (Start from).")
 
         def edit_from(path: str, expression: str = "", change: str = "", amount: float = 1.0) -> None:
@@ -12096,6 +12120,11 @@ def run_gui() -> None:
                     lab_ = f"{k_:.2f}" + ("  (keeps the most)" if k_ == 0.5 else "  (mostly new)" if k_ == 0.85 else "")
                     sub_.add_command(label=lab_, command=lambda k=k_: restyle_from(path, k))
                 menu.add_cascade(label="Restyle from this", menu=sub_)
+                subf_ = tk.Menu(menu, tearoff=0)                     # the same, but somebody else each time
+                for k_ in (0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85):
+                    lab_ = f"{k_:.2f}" + ("  (keeps the most)" if k_ == 0.5 else "  (mostly new)" if k_ == 0.85 else "")
+                    subf_.add_command(label=lab_, command=lambda k=k_: restyle_from(path, k, True))
+                menu.add_cascade(label="Restyle, new face", menu=subf_)
             menu.add_separator()
             menu.add_command(label=f"Save {Path(path).name} as...", command=lambda: save_image(dlg, Path(path).name, None, path))
             menu.add_command(label="Open full size", command=lambda: view_full(path))
@@ -12497,14 +12526,26 @@ def run_gui() -> None:
                     rs_ = restyle["path"]
                     if rs_ and os.path.isfile(rs_):
                         # Restyle: each picture starts from the one picked, repainted in the description and
-                        # style. No new face words - the face is the picture's.
+                        # style. The face is the picture's, so every one is the same man in new paint -
+                        # unless a new face was asked for, when a face from the bank goes over the picture's
+                        # own shoulders first: the clothes, the hood and the pose are the picture's, the man
+                        # inside them is somebody else. Strength alone can never do that, however high it
+                        # goes, because the words say nothing about a face the picture already has.
                         ini_ = Path(rs_).read_bytes()
+                        rnd_ = random.Random()
                         for i_ in range(n):
                             if i_ and getattr(eng, "canceled", None) is not None and eng.canceled.is_set():   # type: ignore[attr-defined]
                                 break
-                            eng.generate(pr, ng, 1,                  # type: ignore[attr-defined]
-                                         lambda _k, data, k=i_: on_image(k, data, "", rs_),
-                                         None, init=ini_, strength=float(restyle["k"]),
+                            pr_i, ng_i, start_, words_ = pr, ng, ini_, ""
+                            if restyle["face"]:
+                                words_ = pg.vary_words(rnd_, gs, desc_var.get())   # type: ignore[attr-defined]
+                                face_ = restyle_face(ini_)
+                                start_ = face_ or ini_
+                                #   the bank's photograph is the face, so the words must not describe another
+                                pr_i, ng_i = prompt_now(words_, trim=bool(face_))
+                            eng.generate(pr_i, ng_i, 1,              # type: ignore[attr-defined]
+                                         lambda _k, data, k=i_, w=words_: on_image(k, data, w, rs_),
+                                         None, init=start_, strength=float(restyle["k"]),
                                          steps=restyle_steps(float(restyle["k"])))
                         save_settings(st)
                         root.after(0, done, "")
