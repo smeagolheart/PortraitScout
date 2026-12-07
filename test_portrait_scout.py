@@ -422,3 +422,37 @@ class ANewFaceKeepsTheBodyItIsSetOn(unittest.TestCase):
     def test_a_picture_it_cannot_read_comes_back_whole(self):
         body = self.pic((10, 10, 240))
         self.assertEqual(pg.bank_swap(b"not a picture", body), body)
+
+
+class ARottingOrcStillHasAFace(unittest.TestCase):
+    """An undead elf took a bank face and an undead orc took none, because only a monstrous race goes through
+    bank_monster and that refused on the word undead. Painted from the words alone, every undead orc came back
+    the same orc. A skeleton or a ghost still gets no face: there is none for a photograph to help with."""
+
+    S = {"face_bank": {"strength": 0.68, "steps": 6,
+                       "monster": {"offset": -0.07, "blur": 0, "hulk_strength": 0.85, "hulk_steps": 8}}}
+
+    def test_an_undead_orc_starts_from_the_bank(self):
+        self.assertIsNotNone(pg.bank_monster(
+            self.S, "undead male orc, rotting pale blue skin, two prominent tusks, greasy black hair", "orc"))
+
+    def test_a_zombie_goblin_too(self):
+        self.assertIsNotNone(pg.bank_monster(self.S, "a zombie goblin, gray rotting skin", "goblin"))
+
+    def test_a_skeleton_does_not(self):
+        for t in ("a skeletal orc, bare bones showing through", "the skull of an orc, no flesh left",
+                  "an orc lich, shrivelled skin over a skull face", "a mummy of an orc, wrapped in bandages"):
+            self.assertIsNone(pg.bank_monster(self.S, t, "orc"), t)
+
+    def test_a_ghost_does_not(self):
+        self.assertIsNone(pg.bank_monster(self.S, "the ghost of an orc, fading into mist", "orc"))
+
+    def test_the_old_refusals_stand(self):
+        self.assertIsNone(pg.bank_monster(self.S, "male kobold, a long lizard snout", "kobold"))
+        self.assertIsNone(pg.bank_monster(self.S, "male human, a beard", "human"))
+
+    def test_the_second_pass_keeps_the_undead_skin(self):
+        got = pg.monster_edit({**self.S, "monster_edits": {"orc": "Make this {who} an orc: {skin}, tusks."}},
+                              "undead male orc, rotting pale blue skin, two prominent tusks", "orc")
+        self.assertIsNotNone(got)
+        self.assertIn("rotting pale blue skin", got[0])

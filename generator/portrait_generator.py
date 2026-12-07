@@ -436,6 +436,10 @@ _BEASTLY = re.compile(r"\b(were\w*|lycanthrope|wolf|wolf's|fur|furred|muzzle|sno
 _UNDEAD = re.compile(r"\b(ghoul|ghast|zombie|mummy|lich|revenant|wight|corpse|undead|skeleton|skull|spectre|ghost|"
                      r"wraith|vampire)\b")
 _TINY_FIEND = re.compile(r"\b(imp|mephit|quasit|homunculus)\b")   # knee-high and winged: no face bank
+_FACED_UNDEAD = re.compile(r"\b(undead|zombie|ghoul|ghast|wight|revenant|corpse|rotting|rotted|rotten|"
+                           r"decayed|decaying|putrid)\b")          # dead, but with a face still on it
+_FACELESS = re.compile(r"\b(skeleton|skeletal|skull|bones|bony|lich|mummy|spectre|specter|ghost|wraith|"
+                       r"spirit|apparition|phantom|wisp)\b")       # nothing a photograph of a face can help
 _MONSTROUS = re.compile(r"\b(goblin|hobgoblin|xvart|orc|ogre|ogrillon|half-ogre|troll|githyanki|gnoll|bugbear|"
                         r"minotaur|yuan-ti|demon|devil|tanar'ri)\b")
 #   a face given in full by its race: a person's nose, eyes, skin tone and haircut on it make it a man painted red
@@ -1241,7 +1245,11 @@ def bank_monster(settings: dict, text: str, race: str = "") -> Optional[Tuple[fl
         return None
     if _TINY_FIEND.search(low) or _TINY_FIEND.search(rc):            # an imp is not an orc: nothing of a
         return None                                                  # person's face belongs on it
-    if _NOT_A_FACE.search(low) or _UNDEAD.search(low) or incorporeal(low):
+    bare_ = _FACED_UNDEAD.sub("", low)                               # a rotting orc still has a face to start
+    #   from, where a skeleton has none. Refusing on the word "undead" meant an undead elf took a bank face
+    #   (it is not monstrous, so it never came through here) and an undead orc took none - and painted from
+    #   the words alone, every one of them came back the same orc
+    if _FACELESS.search(low) or _NOT_A_FACE.search(bare_) or _UNDEAD.search(bare_) or incorporeal(low):
         return None
     m = (settings.get("face_bank") or {}).get("monster") or {}
     if m.get("off"):
