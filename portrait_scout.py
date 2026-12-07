@@ -4728,6 +4728,11 @@ def run_gui() -> None:
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
     ttk.Radiobutton(btns, text="Problems", value="fix", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
+    look_btn = ttk.Radiobutton(btns, text="Looks", value="looks", variable=view_var, style="View.Toolbutton",
+                               command=lambda: show_view())
+    look_btn.pack(side="left", padx=(2, 0))
+    tooltip(look_btn, "looks.json: the words every description is built from. Edit a race, a role, an outfit "
+                      "and the next picture uses it.")
     search_var = tk.StringVar(value="")
     ttk.Label(btns, text="Search:").pack(side="left", padx=(22, 4))
     search_entry = ttk.Entry(btns, textvariable=search_var, width=24)
@@ -4752,6 +4757,7 @@ def run_gui() -> None:
     tab_gen, tab_exp = ttk.Frame(content), ttk.Frame(content)
     tab_pool = ttk.Frame(content)                                    # pictures made and not used
     tab_fix = ttk.Frame(content)                                     # what stands between these and an export
+    tab_look = ttk.Frame(content)                                    # looks.json, the words every picture is built from
     tab_auto = ttk.Frame(content)                                    # a batch for every creature listed
 
     cols = [k for k, _ in COLUMNS]
@@ -5915,6 +5921,10 @@ def run_gui() -> None:
         if view_var.get() == "auto":
             tab_auto.pack(fill="both", expand=True)                  # the gallery opens on the batch: two pictures
             build_auto()                                             # a creature, pick one; Plain gallery for the cards
+            return
+        if view_var.get() == "looks":
+            tab_look.pack(fill="both", expand=True)
+            build_looks()
             return
         if view_var.get() == "fix":
             tab_fix.pack(fill="both", expand=True)
@@ -8087,9 +8097,9 @@ def run_gui() -> None:
         tk.Label(box, bg=BG, justify="left", wraplength=980, fg="#5a4a00",
                  text="Portrait Scout builds the prompt, sends it, and turns the picture into a game portrait. The "
                       "generator itself and its models are many gigabytes and separately licensed, so they are not "
-                      "in the repository. Pick one below and follow its steps - only that one's are shown. Already "
-                      "run a generator? My own generator is three fields and nothing to install."
-                 ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
+                      "in the repository. Follow the steps of the one picked above - only that one's are shown. "
+                      "Already run a generator? My own generator is three fields and nothing to install."
+                 ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
         def step(n: int, text: object, buttons: List[Tuple[str, object]], where: object = None) -> None:
             try:
@@ -8203,7 +8213,7 @@ def run_gui() -> None:
         which = state.get("setup_engine") or "neo"                   # which of the two is being set up
         pick = tk.StringVar(value=str(which))
         pickwrap = tk.Frame(box, bg=BG)                              # the tabs and what the chosen one needs,
-        pickwrap.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 4))   # stacked in the one row
+        pickwrap.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 4))   # stacked in the one row
         picker = tk.Frame(pickwrap, bg=BG)
         picker.pack(anchor="w")
         neo_f, old_f, own_f = tk.Frame(box, bg=BG), tk.Frame(box, bg=BG), tk.Frame(box, bg=BG)
@@ -8997,8 +9007,11 @@ def run_gui() -> None:
             status.set("Image engine: found in the engine folder." if ready else
                        "Image engine: still nothing in the engine folder - Forge's webui.bat is what is looked for.")
 
-        gbox = ttk.LabelFrame(inner, text="Creature notes", padding=8)   # at the top: the engine steps below
-        gbox.pack(fill="x", pady=(0, 10))                                # are done once, this is used often
+        #   Under the engine steps, not above them: the tabs that pick an engine belong at the top of the
+        #   window. This is a guide of named creatures - what one person looks like - where looks.json holds
+        #   what a race or a role looks like, so the two do different work and this one stays.
+        gbox = ttk.LabelFrame(inner, text="Creature notes", padding=8)
+        gbox.pack(fill="x", pady=(10, 0), side="bottom")
         ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
         ib_.pack(side="left")
         tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
@@ -10206,6 +10219,196 @@ def run_gui() -> None:
             lay(doing, "Decloning: copies asked for, still wanting faces",
                 "Press Fill in to work through them. They drop to Settled once every copy has a picture.")
         redraw()
+
+    look_bar = ttk.Frame(tab_look, padding=(0, 0, 0, 4))
+    look_bar.pack(side="top", fill="x")
+    look_count = tk.StringVar(value="")
+    look_canvas = tk.Canvas(tab_look, highlightthickness=0, bg=PANEL)
+    look_sb = ttk.Scrollbar(tab_look, orient="vertical", command=look_canvas.yview)
+    look_canvas.configure(yscrollcommand=look_sb.set)
+    look_sb.pack(side="right", fill="y")
+    look_canvas.pack(side="left", fill="both", expand=True)
+    look_grid = tk.Frame(look_canvas, bg=PANEL)
+    look_win = look_canvas.create_window((0, 0), window=look_grid, anchor="nw")
+    look_grid.bind("<Configure>", lambda e: look_canvas.configure(scrollregion=look_canvas.bbox("all")))
+    look_canvas.bind("<Configure>", lambda e: look_canvas.itemconfigure(look_win, width=e.width))
+    wheel_over(look_canvas, look_canvas)
+
+    #   ---- Looks: looks.json, edited where the pictures are made ----
+    #   Every description is built from this file, and it was a text editor away from the program - open it,
+    #   find the race among fifty-five sections, edit, save, and the generator re-reads it. Here instead, a
+    #   section at a time, searchable, with the notes beside what they explain.
+    look_path = Path(__file__).resolve().parent / "generator" / "looks.json"
+    look_edit: Dict[str, str] = {}                                   # path -> what it has been changed to
+    look_sec = tk.StringVar(value="race_terms")
+    look_find = tk.StringVar(value="")
+    look_say = tk.StringVar(value="")
+    look_rows: Dict[str, tk.StringVar] = {}
+
+    def look_read() -> dict:
+        """The file as it stands. Kept on state so switching away and back does not lose unsaved edits."""
+        if state.get("look_doc") is None:
+            try:
+                state["look_doc"] = json.loads(look_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e_:
+                state["look_doc"] = {}
+                look_say.set(f"looks.json could not be read: {e_}")
+        return state["look_doc"] or {}                               # type: ignore[return-value]
+
+    def look_leaves(doc: dict) -> List[Tuple[str, object]]:
+        """Every value that can be edited, as path -> value. One level deep is a section's own entry
+        (race_terms/goblin); two is an entry's own parts (vary_terms/face/a long face). A note - a key
+        beginning _ - is shown beside what it explains rather than as something to edit."""
+        out: List[Tuple[str, object]] = []
+        for k, v in doc.items():
+            if isinstance(v, dict):
+                for k2, v2 in v.items():
+                    if isinstance(v2, dict):
+                        out += [(f"{k}/{k2}/{k3}", v3) for k3, v3 in v2.items()]
+                    else:
+                        out.append((f"{k}/{k2}", v2))
+            else:
+                out.append((k, v))
+        return out
+
+    def look_text(v: object) -> str:
+        """A value as text to edit: a string as itself, anything else as the JSON it is."""
+        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+
+    def look_parse(path: str, text: str, was: object) -> object:
+        """Text back to a value of the kind it was. A string stays a string, so a comma or a brace in a
+        description is never read as JSON and never has to be escaped."""
+        if isinstance(was, str):
+            return text
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise ValueError(f"{path}: {text!r} is not a {type(was).__name__}")
+
+    def look_sections(doc: dict) -> List[str]:
+        return ["(everything)"] + sorted(k for k in doc if not k.startswith("_"))
+
+    def look_note(doc: dict, path: str) -> str:
+        """The note that explains a section or an entry: the _ key beside it."""
+        bits = path.split("/")
+        if len(bits) == 1:
+            return str(doc.get("_" + bits[0]) or "")
+        sec = doc.get(bits[0])
+        return str((sec or {}).get("_" + bits[1]) or "") if isinstance(sec, dict) else ""
+
+    def look_dirty() -> None:
+        n_ = len(look_edit)
+        look_save_b.config(state="normal" if n_ else "disabled")
+        look_undo_b.config(state="normal" if n_ else "disabled")
+        look_say.set(f"{n_:,} change(s) not saved." if n_ else "")
+
+    def look_changed(path: str) -> None:
+        doc = look_read()
+        was = dict(look_leaves(doc)).get(path)
+        now = look_rows[path].get()
+        if look_text(was) == now:
+            look_edit.pop(path, None)
+        else:
+            look_edit[path] = now
+        look_dirty()
+
+    def look_save() -> None:
+        """Write the file back with the edits in it, and nothing else touched."""
+        doc = look_read()
+        try:
+            for path, text in look_edit.items():
+                bits = path.split("/")
+                at = doc
+                for b_ in bits[:-1]:
+                    at = at[b_]
+                at[bits[-1]] = look_parse(path, text, at[bits[-1]])
+        except (KeyError, ValueError) as e_:
+            messagebox.showwarning("Portrait Scout", str(e_), parent=root)
+            return
+        tmp_ = look_path.with_suffix(".json.writing")                # written beside it, then moved over it,
+        try:                                                         # so a half-written file never exists
+            tmp_.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(str(tmp_), str(look_path))
+        except OSError as e_:
+            messagebox.showwarning("Portrait Scout", f"looks.json could not be written: {e_}", parent=root)
+            return
+        n_ = len(look_edit)
+        look_edit.clear()
+        look_dirty()
+        look_say.set(f"Saved {n_:,} change(s). The generator reads the file again by itself; a description "
+                     "already written for a creature keeps its words until Reset.")
+
+    def look_undo() -> None:
+        look_edit.clear()
+        state["look_doc"] = None                                     # read it again, as it is on the disk
+        build_looks()
+
+    def look_reload() -> None:
+        if look_edit and not messagebox.askyesno("Portrait Scout", f"{len(look_edit):,} change(s) have not been "
+                                                 "saved. Read the file again and lose them?", parent=root):
+            return
+        look_undo()
+
+    def build_looks() -> None:
+        for w_ in look_grid.winfo_children():
+            w_.destroy()
+        look_rows.clear()
+        doc = look_read()
+        look_box.config(values=look_sections(doc))
+        if look_sec.get() not in look_sections(doc):
+            look_sec.set("(everything)")
+        find_ = look_find.get().strip().casefold()
+        rows = [(p_, v_) for p_, v_ in look_leaves(doc)
+                if not any(b_.startswith("_") for b_ in p_.split("/"))
+                and (look_sec.get() == "(everything)" or p_.split("/")[0] == look_sec.get())
+                and (not find_ or find_ in p_.casefold() or find_ in look_text(v_).casefold())]
+        note_ = look_note(doc, look_sec.get()) if look_sec.get() != "(everything)" else ""
+        r_ = 0
+        if note_:
+            tk.Label(look_grid, text=note_, bg=PANEL, fg="#5a4a00", justify="left", wraplength=1000, anchor="w"
+                     ).grid(row=0, column=0, columnspan=2, sticky="w", padx=6, pady=(4, 8))
+            r_ = 1
+        shown = rows[:400]                                           # a section at a time; search narrows further
+        for i_, (p_, v_) in enumerate(shown):
+            tk.Label(look_grid, text=p_, bg=PANEL, anchor="e", fg="#333", font=("TkDefaultFont", 9, "bold")
+                     ).grid(row=r_ + i_, column=0, sticky="e", padx=(6, 6), pady=1)
+            sv_ = tk.StringVar(value=look_edit.get(p_, look_text(v_)))
+            look_rows[p_] = sv_
+            e_ = ttk.Entry(look_grid, textvariable=sv_, width=110)
+            e_.grid(row=r_ + i_, column=1, sticky="we", padx=(0, 8), pady=1)
+            copy_menu(e_)
+            sv_.trace_add("write", lambda *_a, p2=p_: look_changed(p2))
+        look_grid.columnconfigure(1, weight=1)
+        wheel_over(look_grid, look_canvas)                            # every label on it passes the wheel on
+        look_count.set(f"{len(rows):,} line(s)" + (f", showing {len(shown):,}" if len(shown) < len(rows) else ""))
+        look_dirty()
+
+    ttk.Label(look_bar, text="Section:").pack(side="left", padx=(0, 4))
+    look_box = ttk.Combobox(look_bar, textvariable=look_sec, values=["race_terms"], state="readonly", width=22)
+    look_box.pack(side="left")
+    look_box.bind("<<ComboboxSelected>>", lambda e: build_looks())
+    tooltip(look_box, "Which part of looks.json to show. race_terms is what each race looks like.")
+    ttk.Label(look_bar, text="   Search:").pack(side="left")
+    look_fe = ttk.Entry(look_bar, textvariable=look_find, width=22)
+    look_fe.pack(side="left", padx=(4, 2))
+    look_fe.bind("<Return>", lambda e: build_looks())
+    tooltip(look_fe, "Narrow these by what is in them: a word in the line, or in its name. Enter searches.")
+    ttk.Button(look_bar, text="x", width=2,
+               command=lambda: (look_find.set(""), build_looks())).pack(side="left", padx=(0, 10))
+    look_save_b = tk.Button(look_bar, text="Save", command=lambda: look_save(), bg="#2f6fb5", fg="white",
+                            activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10)
+    look_save_b.pack(side="left")
+    look_save_b.config(state="disabled")
+    tooltip(look_save_b, "Write the changes into looks.json. The generator reads it again by itself.")
+    look_undo_b = ttk.Button(look_bar, text="Undo all", width=9, command=lambda: look_undo())
+    look_undo_b.pack(side="left", padx=(6, 0))
+    look_undo_b.config(state="disabled")
+    tooltip(look_undo_b, "Throw away every change not saved, and read the file again.")
+    ttk.Button(look_bar, text="Reload", width=8, command=lambda: look_reload()).pack(side="left", padx=(6, 0))
+    ttk.Button(look_bar, text="Open file", width=10,
+               command=lambda: open_path(str(look_path))).pack(side="left", padx=(6, 0))
+    ttk.Label(look_bar, textvariable=look_count, foreground="#555").pack(side="left", padx=10)
+    ttk.Label(look_bar, textvariable=look_say, foreground="#1a5fb4").pack(side="left")
 
     def build_fix() -> None:
         """The Problems tab: everything standing between the proposals and a clean export, one card each with
