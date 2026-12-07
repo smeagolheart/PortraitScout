@@ -12536,17 +12536,24 @@ def run_gui() -> None:
                         for i_ in range(n):
                             if i_ and getattr(eng, "canceled", None) is not None and eng.canceled.is_set():   # type: ignore[attr-defined]
                                 break
-                            pr_i, ng_i, start_, words_ = pr, ng, ini_, ""
+                            pr_i, ng_i, start_, words_, more_ = pr, ng, ini_, "", {}
                             if restyle["face"]:
                                 words_ = pg.vary_words(rnd_, gs, desc_var.get())   # type: ignore[attr-defined]
                                 face_ = restyle_face(ini_)
                                 start_ = face_ or ini_
                                 #   the bank's photograph is the face, so the words must not describe another
                                 pr_i, ng_i = prompt_now(words_, trim=bool(face_))
+                                #   and a photograph of a man is a man until something paints him into an
+                                #   orc or a goblin. That is the second pass, the same one the bank's own
+                                #   monsters get - without it half of these came back human, the ones at the
+                                #   lower strengths, where there was not enough paint to turn a face over.
+                                ed_ = (pg.monster_edit(gs, desc_var.get(), race_v.get(),   # type: ignore[attr-defined]
+                                                       str(r.get("anim") or "")) if face_ else None)
+                                more_ = {"then_edit": ed_} if ed_ else {}
                             eng.generate(pr_i, ng_i, 1,              # type: ignore[attr-defined]
                                          lambda _k, data, k=i_, w=words_: on_image(k, data, w, rs_),
                                          None, init=start_, strength=float(restyle["k"]),
-                                         steps=restyle_steps(float(restyle["k"])))
+                                         steps=restyle_steps(float(restyle["k"])), **more_)
                         save_settings(st)
                         root.after(0, done, "")
                         return
