@@ -12,3 +12,4 @@ mod/
 faces/
 engine-neo/
 starts/
+make_release.bat
