@@ -7893,7 +7893,12 @@ def run_gui() -> None:
         if on_done is not None:                                      # tick the step as soon as the window closes
             threading.Thread(target=lambda: (proc_.wait(), root.after(0, on_done)), daemon=True).start()
 
-    FACES_URL = "https://github.com/smeagolheart/PortraitScout/releases/latest/download/PortraitScout-faces.zip"
+    #   A fixed tag, not /releases/latest/. GitHub reads "latest" as whatever release is newest and then looks
+    #   for the file on it - it does not search back for one that has it - so the first release without a face
+    #   bank attached would have broken Download faces for everybody. The bank now has a release of its own,
+    #   and updating it means replacing the file on that same tag, which every copy picks up with no new
+    #   version of the program. A bank in another style would be another tag beside this one.
+    FACES_URL = "https://github.com/smeagolheart/PortraitScout/releases/download/faces-realistic/PortraitScout-faces.zip"
     NI_DL = "https://github.com/Argent77/NearInfinity/releases"
     JAVA_DL = "https://adoptium.net/"
 

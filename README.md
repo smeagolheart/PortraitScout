@@ -124,10 +124,11 @@ picture starts from a real face, which the words then turn into the character.
   with a face like a person's (orcs, half-ogres, goblins, xvarts...) are painted in two passes: the bank face
   first, then the creature in words. Beasts, kobolds and the undead are left to the words.
 
-  **Getting the faces:** the face bank is not in the repository (about 550 MB). Press **Download faces** in
+  **Getting the faces:** the face bank is not in the repository. Press **Download faces** in
   Portrait Scout's setup window (**Setup**, top right; it opens by itself the first time): it fetches
-  `PortraitScout-faces.zip` from the latest [release](https://github.com/smeagolheart/PortraitScout/releases)
-  and unpacks it into `faces\`. Or download that zip yourself and unzip it where you unzipped Portrait Scout.
+  `PortraitScout-faces.zip` from the [Realistic AI Face Bank](https://github.com/smeagolheart/PortraitScout/releases/tag/faces-realistic)
+  release and unpacks it into `faces\`. The bank is released separately from Portrait Scout, so new faces do
+  not need a new version of the program and a new version does not mean downloading the faces again. Or download that zip yourself and unzip it where you unzipped Portrait Scout.
   The photos are synthetic faces from [SFHQ](https://github.com/SelfishGene/SFHQ-dataset) by David Beniaguev
   (MIT License). Without them, Start from works as Nothing.
 - **Its portrait**: starts from the creature's own portrait (the face bank if it has none).
