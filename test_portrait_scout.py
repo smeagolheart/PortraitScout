@@ -456,3 +456,29 @@ class ARottingOrcStillHasAFace(unittest.TestCase):
                               "undead male orc, rotting pale blue skin, two prominent tusks", "orc")
         self.assertIsNotNone(got)
         self.assertIn("rotting pale blue skin", got[0])
+
+
+class AnUnwrittenRaceKeepsOffTheBank(unittest.TestCase):
+    """It used to be the words "not of a person" in the unwritten-race template that kept the face bank away.
+    Those words were also sent to the model, which cannot act on a negation, so they steered nothing. The flag
+    is separate now: a race with no line in race_terms gets no bank face, whatever the template says."""
+
+    S = {"race_terms": {"goblin": "a small scrawny goblin", "duergar": "a gray dwarf"}}
+
+    def test_a_race_nobody_has_written_gets_no_bank_face(self):
+        for r in ("tanari", "drider", "feyr", "will-o-wisp", "chimera"):
+            self.assertTrue(pg.bank_unwritten(self.S, r), r)
+
+    def test_a_written_race_is_fine(self):
+        self.assertFalse(pg.bank_unwritten(self.S, "goblin"))
+        self.assertFalse(pg.bank_unwritten(self.S, "duergar"))
+
+    def test_the_manlike_races_never_need_a_line(self):
+        for r in ("human", "elf", "half orc", "halforc", "dwarf", "halfling", "gnome"):
+            self.assertFalse(pg.bank_unwritten(self.S, r), r)
+
+    def test_no_race_at_all_is_not_unwritten(self):
+        self.assertFalse(pg.bank_unwritten(self.S, ""))
+
+    def test_the_template_no_longer_tells_the_model_what_it_is_not(self):
+        self.assertNotIn("not of a person", pg._RACE_UNWRITTEN)

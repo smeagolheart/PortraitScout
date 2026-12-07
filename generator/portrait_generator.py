@@ -421,7 +421,10 @@ def _weighted(rnd: object, pool: object, skip: tuple = ()) -> str:
     return str(rnd.choices([k for k, _ in items], weights=[w for _, w in items])[0])   # type: ignore[attr-defined]
 
 
-_RACE_UNWRITTEN = "{race}, with the head and face of a {race} and not of a person"
+_RACE_UNWRITTEN = "{race}, with the head and face of a {race}"
+#   "and not of a person" used to follow. The model cannot act on a negation - at CFG 1 with no negative
+#   prompt "not" is just another word - and five knights of an unwritten race came back five ordinary men.
+#   What it was really doing was keeping the face bank away, which bank_unwritten now says outright.
 
 _BEASTLY = re.compile(r"\b(were\w*|lycanthrope|wolf|wolf's|fur|furred|muzzle|snout|fangs|beak|feathers?|"
                       r"tentacles?|hyena|gnoll|lizard|fish|scales|scaled|insect|mandibles|rat|animal|beast|"
@@ -1329,6 +1332,20 @@ _NOT_A_FACE = re.compile(r"\b(were\w*|lycanthrope|muzzle|snout|beak|tentacles?|m
                          r"slime|ooze|dragon|wyvern|animal|beast|kobold|ghoul|ghast|zombie|mummy|lich|revenant|"
                          r"wight|corpse|undead|spectre|specter|ghost|wraith)\b")
 #   narrower than _BEASTLY: a fur-trimmed cloak or a raven brooch is still a person's face
+
+
+def bank_unwritten(settings: dict, race: str = "") -> bool:
+    """Whether this race has no line of its own in race_terms and is not one of the manlike races.
+
+    Nobody has said what it looks like, so a photograph of a man is a poor guess: it could be a drider or a
+    will-o-wisp. This used to be told by the words "not of a person" in the unwritten-race template, which
+    meant the model was sent a negation it cannot act on - at CFG 1 with no negative prompt "not" is just
+    another word, and five Slayer Knights of Xvim came back five ordinary men. The flag and the prompt are
+    separate things now: this says what the bank should do, and the template says what the model is told."""
+    rk = race_key({"race": race}, settings)
+    if not rk or rk in _HUMANOID:
+        return False
+    return not str((settings.get("race_terms") or {}).get(rk) or "").strip()
 
 
 def bank_fits(text: str, race: str = "") -> bool:

@@ -7399,6 +7399,11 @@ def run_gui() -> None:
         sx_ = str((r or {}).get("sex") or "").lower()                # a child's words say no gender: its file
         if sx_ in ("male", "female") and not re.search(r"\b(male|female|man|woman|boy|girl)\b", text.lower()):
             text += ", " + sx_                                       # does, for the right pile of faces
+        if hasattr(pg_, "bank_unwritten") and pg_.bank_unwritten(gs_, race):   # type: ignore[attr-defined]
+            return None, ""                                          # a race nobody has written a line for:
+            #                                                          it could be a drider or a will-o-wisp,
+            #                                                          and a photograph of a man is a poor
+            #                                                          guess. Write it a line in race_terms
         mon0_ = pg_.bank_monster(gs_, text, race) if hasattr(pg_, "bank_monster") else None   # type: ignore[attr-defined]
         if hasattr(pg_, "bank_fits") and not pg_.bank_fits(text, race) and not mon0_:   # type: ignore[attr-defined]
             return None, ""                                          # not a person, and no words will paint it
