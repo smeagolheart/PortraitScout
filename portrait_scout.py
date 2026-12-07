@@ -11895,6 +11895,17 @@ def run_gui() -> None:
 
         restyle = {"path": "", "k": 0.75}                             # Generate starts from this picture
 
+        def restyle_steps(k: float) -> int:
+            """Steps enough that a restyle actually repaints.
+
+            Painting from a picture only runs steps x strength of them, so at the four steps this model paints
+            new pictures in, a restyle at 0.50 got two and at 0.85 got three - near enough to nothing either
+            way, and near enough to each other that turning the number up and down did nothing. Every other
+            way of painting from a picture already says how many steps it wants: the face bank asks for six,
+            an edit for eight. This asks for as many as it takes to leave six after the strength has taken
+            its cut, which is what the bank gets."""
+            return max(6, min(30, int(round(6 / max(0.2, min(1.0, k))))))
+
         gen_q: List[Tuple[str, Callable[[], None]]] = []             # what is waiting for the engine
         gen_busy: Dict[str, object] = {"on": False, "what": ""}
 
@@ -12493,7 +12504,8 @@ def run_gui() -> None:
                                 break
                             eng.generate(pr, ng, 1,                  # type: ignore[attr-defined]
                                          lambda _k, data, k=i_: on_image(k, data, "", rs_),
-                                         None, init=ini_, strength=float(restyle["k"]))
+                                         None, init=ini_, strength=float(restyle["k"]),
+                                         steps=restyle_steps(float(restyle["k"])))
                         save_settings(st)
                         root.after(0, done, "")
                         return
