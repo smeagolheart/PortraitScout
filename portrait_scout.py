@@ -8226,10 +8226,11 @@ def run_gui() -> None:
 
         def picked() -> None:
             state["setup_engine"] = pick.get()
-            tabs_.get(pick.get(), neo_f).tkraise()
+            #   Shown and hidden, not raised. They share one cell, so the cell is as tall as the tallest and a
+            #   raised short frame covers only its own part of it: picking My own generator left Forge Neo's
+            #   later steps standing underneath it, numbered 4 after its own 3
             for k_, f_ in tabs_.items():
-                if k_ != pick.get():
-                    f_.lower()
+                f_.grid() if k_ == pick.get() else f_.grid_remove()
             need_l.config(text="Needs: " + NEEDS.get(pick.get(), ""))
             try:                                                     # Check files looks at Forge Neo's steps
                 crow_.grid() if pick.get() == "neo" else crow_.grid_remove()
