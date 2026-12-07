@@ -3052,6 +3052,18 @@ def _pool_rank(q: Path) -> Tuple[int, float]:
     return (1 if q.stem.endswith(("_touch", "_skin", "_ghost")) else 0, when)
 
 
+def pictures_under(folder: str, deep: bool = True) -> List[str]:
+    """Every picture in a folder, for importing into the pool. A mod's backup folders hold the pictures it
+    replaced, which are not somebody's new work and would be imported in their thousands."""
+    if not os.path.isdir(folder):
+        return []
+    out: List[str] = []
+    for root_, dirs_, names_ in (os.walk(folder) if deep else [(folder, [], os.listdir(folder))]):
+        dirs_[:] = [x_ for x_ in dirs_ if x_.lower() not in ("backup", "tutu", "bgt")]
+        out += [os.path.join(root_, n_) for n_ in names_ if os.path.splitext(n_)[1].lower() in POOL_EXT]
+    return sorted(out)
+
+
 def spare_pictures(made_in: str, used: Set[str]) -> List[Path]:
     """Every generated picture nothing proposes: what is left over each time one of four is chosen.
 
@@ -5140,6 +5152,101 @@ def run_gui() -> None:
             if box.get() not in vals:
                 box.set("any")
 
+    def pool_import() -> None:
+        """Pictures made somewhere else, copied into the pool.
+
+        "Propose from folder..." matches a folder to creatures by file name, which only works for a set already
+        named after creature files, the way HPS and Create mod name theirs. Somebody painting on a website gets
+        names like download_1738.png, which match nothing. These go into the pool unnamed instead, where "Use
+        for..." deals them out to the creatures they suit."""
+        w = tk.Toplevel(root)
+        esc_closes(w)
+        w.title("Import pictures to the pool")
+        w.transient(root)
+        box = ttk.Frame(w, padding=12)
+        box.pack(fill="both", expand=True)
+        dir_var = tk.StringVar(value=str(st.get("import_folder") or ""))
+        picked: List[str] = []
+        ttk.Label(box, text="Folder of pictures:").grid(row=0, column=0, sticky="w")
+        ttk.Entry(box, textvariable=dir_var, width=58).grid(row=0, column=1, sticky="ew", padx=6)
+
+        def pick_dir() -> None:
+            d = filedialog.askdirectory(parent=w, title="Folder of pictures", initialdir=dir_var.get() or None)
+            if d:
+                picked.clear()
+                dir_var.set(d)
+        ttk.Button(box, text="Browse...", command=pick_dir).grid(row=0, column=2)
+        sub_var = tk.BooleanVar(value=True)
+        sb_ = ttk.Checkbutton(box, text="Look in subfolders", variable=sub_var, command=lambda: count())
+        sb_.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        note = tk.StringVar(value="")
+        ttk.Label(box, textvariable=note, foreground="#1a5fb4", wraplength=520, justify="left"
+                  ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
+        def found() -> List[str]:
+            if picked:
+                return list(picked)
+            return pictures_under(dir_var.get().strip(), bool(sub_var.get()))
+
+        def count() -> None:
+            got = found()
+            note.set(f"{len(got):,} picture(s) to copy in." if got else
+                     ("Those files hold no pictures." if picked else "Choose a folder, or pick files."))
+            go.config(state="normal" if got else "disabled")
+
+        def pick_files() -> None:
+            fs = filedialog.askopenfilenames(parent=w, title="Pictures to import",
+                                             initialdir=dir_var.get() or None,
+                                             filetypes=[("Pictures", " ".join("*" + e for e in POOL_EXT)),
+                                                        ("All files", "*.*")])
+            if fs:
+                picked[:] = list(fs)
+                dir_var.set(os.path.dirname(fs[0]))
+                count()
+
+        def apply_() -> None:
+            got = found()
+            if not got:
+                return
+            src_ = Path(dir_var.get().strip() or ".")
+            name_ = re.sub(r"[^A-Za-z0-9 _.-]+", "_", src_.name) or "imported"
+            dest = Path(pool_folder()) / "imported" / name_         # its own folder, so the pool's Folder sort
+            n_ = bad_ = 0                                            # keeps one import together
+            try:
+                dest.mkdir(parents=True, exist_ok=True)
+            except OSError as e_:
+                messagebox.showwarning("Portrait Scout", f"That folder could not be made: {e_}", parent=w)
+                return
+            for s_ in got:
+                to_ = dest / Path(s_).name
+                i_ = 2
+                while to_.exists():                                  # never write over one already imported
+                    to_ = dest / f"{Path(s_).stem}_{i_}{Path(s_).suffix}"
+                    i_ += 1
+                try:
+                    shutil.copyfile(s_, to_)
+                    n_ += 1
+                except OSError:
+                    bad_ += 1
+            st["import_folder"] = str(src_)
+            save_settings(st)
+            w.destroy()
+            pool_again()
+            view_var.set("pool")
+            show_view()
+            status.set(f"Imported {n_:,} picture(s) to the pool"
+                       + (f", {bad_:,} could not be copied." if bad_ else ". Tick the ones you want and press "
+                                                                         "\"Use for...\" to hand them out."))
+        brow = ttk.Frame(box)
+        brow.grid(row=3, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        ttk.Button(brow, text="Pick files...", command=pick_files).pack(side="left", padx=(0, 6))
+        go = ttk.Button(brow, text="Import", command=apply_, state="disabled")
+        go.pack(side="left")
+        ttk.Button(brow, text="Cancel", command=w.destroy).pack(side="left", padx=(6, 0))
+        box.columnconfigure(1, weight=1)
+        dir_var.trace_add("write", lambda *_a: count())
+        count()
+
     def pool_again() -> None:
         """Read the folder again: something was proposed, deleted or generated."""
         state["pool_files"] = None
@@ -5616,6 +5723,10 @@ def run_gui() -> None:
         _b.bind("<<ComboboxSelected>>", lambda e: (state.__setitem__("pool_page", 0), build_pool()))
         tooltip(_b, "What the picture is of, taken from the creature it was made for. Pictures made for a mod "
                     "that is not the one analyzed are not narrowed by these.")
+    im_btn = ttk.Button(pool_bar, text="Import...", command=lambda: pool_import())
+    im_btn.pack(side="left", padx=(0, 6))
+    tooltip(im_btn, "Copy pictures made anywhere else into the pool, where \"Use for...\" can hand them out. "
+                    "Nothing need be named after a creature.")
     pg_btn = ttk.Button(pool_bar, text="Use for...", command=pool_give)
     pg_btn.pack(side="left")
     tooltip(pg_btn, "Give the ticked pictures to creatures you pick. One picture goes to all of them; several "

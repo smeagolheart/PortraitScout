@@ -549,3 +549,41 @@ class TheVideoMemoryListSaysGigabytes(unittest.TestCase):
     def test_the_engine_switch_still_reads_the_stored_name(self):
         self.assertEqual(pg.vram_args(pg.vram_choice("8-12 GB card"), "engine-neo"),
                          pg.vram_args("Low", "engine-neo"))
+
+
+class PicturesCanBeImportedToThePool(unittest.TestCase):
+    """"Propose from folder..." matches by file name, so it only works for a set already named after creature
+    files. Pictures painted on a website come named download_1738.png and match nothing: they go into the pool
+    unnamed, where "Use for..." deals them out."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        for n in ("download_1738.png", "download_1739.jpg", "notes.txt", "face.bmp"):
+            (self.d / n).write_bytes(b"x")
+        (self.d / "more").mkdir()
+        (self.d / "more" / "deep.webp").write_bytes(b"x")
+        (self.d / "backup").mkdir()
+        (self.d / "backup" / "old.bmp").write_bytes(b"x")
+
+    def names(self, deep=True):
+        return sorted(Path(p).name for p in ps.pictures_under(str(self.d), deep))
+
+    def test_it_finds_pictures_whatever_they_are_called(self):
+        self.assertIn("download_1738.png", self.names())
+        self.assertIn("download_1739.jpg", self.names())
+
+    def test_it_leaves_what_is_not_a_picture(self):
+        self.assertNotIn("notes.txt", self.names())
+
+    def test_subfolders_can_be_left_out(self):
+        self.assertIn("deep.webp", self.names(True))
+        self.assertNotIn("deep.webp", self.names(False))
+
+    def test_a_mods_backup_folder_is_never_imported(self):
+        self.assertNotIn("old.bmp", self.names(True))
+
+    def test_a_folder_that_is_not_there_is_no_trouble(self):
+        self.assertEqual(ps.pictures_under(str(self.d / "nope")), [])
