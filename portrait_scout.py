@@ -5924,7 +5924,7 @@ def run_gui() -> None:
             return
         if view_var.get() == "looks":
             tab_look.pack(fill="both", expand=True)
-            build_looks()
+            look_switch()                                            # the sub-tab last left on
             return
         if view_var.get() == "fix":
             tab_fix.pack(fill="both", expand=True)
@@ -10219,11 +10219,33 @@ def run_gui() -> None:
                 "Press Fill in to work through them. They drop to Settled once every copy has a picture.")
         redraw()
 
-    look_bar = ttk.Frame(tab_look, padding=(0, 0, 0, 4))
+    #   Two scales of the same question - what a kind of creature looks like, and what one creature looks
+    #   like - so they are sub-tabs of one tab rather than a tab and a corner of the setup window
+    look_tabs = ttk.Frame(tab_look, padding=(0, 2, 0, 4))
+    look_tabs.pack(side="top", fill="x")
+    look_which = tk.StringVar(value="terms")
+    look_pane, ind_pane = ttk.Frame(tab_look), ttk.Frame(tab_look)
+
+    def look_switch() -> None:
+        who_ = look_which.get() == "who"
+        (ind_pane if who_ else look_pane).pack(fill="both", expand=True)
+        (look_pane if who_ else ind_pane).pack_forget()
+        build_individuals() if who_ else build_looks()
+    for val_, lab_, tip_ in (("terms", "Races and roles",
+                              "looks.json: what every goblin, every farmer, every leather jerkin looks like."),
+                             ("who", "Individuals",
+                              "One named creature at a time: the role and the look kept against it, from a "
+                              "guide you imported or typed here.")):
+        rb_ = ttk.Radiobutton(look_tabs, text=lab_, value=val_, variable=look_which,
+                              style="View.Toolbutton", command=look_switch, width=18)
+        rb_.pack(side="left", padx=(0, 4))
+        tooltip(rb_, tip_)
+
+    look_bar = ttk.Frame(look_pane, padding=(0, 0, 0, 4))
     look_bar.pack(side="top", fill="x")
     look_count = tk.StringVar(value="")
-    look_canvas = tk.Canvas(tab_look, highlightthickness=0, bg=PANEL)
-    look_sb = ttk.Scrollbar(tab_look, orient="vertical", command=look_canvas.yview)
+    look_canvas = tk.Canvas(look_pane, highlightthickness=0, bg=PANEL)
+    look_sb = ttk.Scrollbar(look_pane, orient="vertical", command=look_canvas.yview)
     look_canvas.configure(yscrollcommand=look_sb.set)
     look_sb.pack(side="right", fill="y")
     look_canvas.pack(side="left", fill="both", expand=True)
@@ -10381,6 +10403,128 @@ def run_gui() -> None:
         wheel_over(look_grid, look_canvas)                            # every label on it passes the wheel on
         look_count.set(f"{len(rows):,} line(s)" + (f", showing {len(shown):,}" if len(shown) < len(rows) else ""))
         look_dirty()
+
+    #   ---- Individuals: what is kept against one named creature ----
+    ind_bar = ttk.Frame(ind_pane, padding=(0, 0, 0, 4))
+    ind_bar.pack(side="top", fill="x")
+    ind_count = tk.StringVar(value="")
+    ind_say = tk.StringVar(value="")
+    ind_find = tk.StringVar(value="")
+    ind_all = tk.BooleanVar(value=False)
+    ind_edit: Dict[Tuple[str, str], str] = {}                        # (creature, field) -> what it says now
+    ind_canvas = tk.Canvas(ind_pane, highlightthickness=0, bg=PANEL)
+    ind_sb = ttk.Scrollbar(ind_pane, orient="vertical", command=ind_canvas.yview)
+    ind_canvas.configure(yscrollcommand=ind_sb.set)
+    ind_sb.pack(side="right", fill="y")
+    ind_canvas.pack(side="left", fill="both", expand=True)
+    ind_grid = tk.Frame(ind_canvas, bg=PANEL)
+    ind_win = ind_canvas.create_window((0, 0), window=ind_grid, anchor="nw")
+    ind_grid.bind("<Configure>", lambda e: ind_canvas.configure(scrollregion=ind_canvas.bbox("all")))
+    ind_canvas.bind("<Configure>", lambda e: ind_canvas.itemconfigure(ind_win, width=e.width))
+    wheel_over(ind_canvas, ind_canvas)
+
+    def ind_notes() -> dict:
+        """What is kept against the creatures of the mod on screen."""
+        res_ = state["res"]
+        return (st.get("portrait_notes") or {}).get(str(res_["mod"]), {}) if res_ else {}   # type: ignore[index]
+
+    def ind_dirty() -> None:
+        n_ = len(ind_edit)
+        ind_save_b.config(state="normal" if n_ else "disabled")
+        ind_say.set(f"{n_:,} change(s) not saved." if n_ else "")
+
+    def ind_save() -> None:
+        """Keep the edits against their creatures. Only the two the guide sets are touched: whatever Propose
+        has written against a creature is left exactly as it is."""
+        res_ = state["res"]
+        if not res_:
+            return
+        notes = st.setdefault("portrait_notes", {}).setdefault(str(res_["mod"]), {})   # type: ignore[index]
+        for (k_, f_), v_ in ind_edit.items():
+            note = notes.setdefault(k_, {})
+            if v_.strip():
+                note[f_] = v_.strip()
+            else:
+                note.pop(f_, None)
+        save_settings(st)
+        n_ = len(ind_edit)
+        ind_edit.clear()
+        ind_dirty()
+        ind_say.set(f"Saved against {n_:,} line(s). A description already written keeps its words until Reset.")
+
+    def build_individuals() -> None:
+        for w_ in ind_grid.winfo_children():
+            w_.destroy()
+        notes = ind_notes()
+        find_ = ind_find.get().strip().casefold()
+        rows = []
+        for k_, v_ in sorted(notes.items()):
+            if not isinstance(v_, dict):
+                continue
+            cls_, look_ = str(v_.get("class") or ""), str(v_.get("look") or "")
+            if not (cls_ or look_) and not ind_all.get():
+                continue                                             # nothing of a guide's in it
+            if find_ and find_ not in k_.casefold() and find_ not in cls_.casefold() \
+                    and find_ not in look_.casefold():
+                continue
+            rows.append((k_, cls_, look_))
+        if not state["res"]:
+            tk.Label(ind_grid, bg=PANEL, fg="#555", anchor="w", justify="left",
+                     text="Analyze a mod first: these are kept against its creatures."
+                     ).grid(row=0, column=0, sticky="w", padx=6, pady=6)
+            ind_count.set("")
+            return
+        for c_, (txt_, w_) in enumerate((("Creature", 26), ("Role", 34), ("Look", 72))):
+            tk.Label(ind_grid, text=txt_, bg=PANEL, fg="#333", font=("TkDefaultFont", 9, "bold"),
+                     anchor="w").grid(row=0, column=c_, sticky="w", padx=(6, 6), pady=(2, 4))
+        shown = rows[:400]
+        for i_, (k_, cls_, look_) in enumerate(shown):
+            tk.Label(ind_grid, text=k_, bg=PANEL, anchor="w", fg="#333"
+                     ).grid(row=i_ + 1, column=0, sticky="w", padx=(6, 6), pady=1)
+            for c_, (field_, was_, w_) in enumerate((("class", cls_, 34), ("look", look_, 72)), start=1):
+                sv_ = tk.StringVar(value=ind_edit.get((k_, field_), was_))
+                e_ = ttk.Entry(ind_grid, textvariable=sv_, width=w_)
+                e_.grid(row=i_ + 1, column=c_, sticky="we", padx=(0, 8), pady=1)
+                copy_menu(e_)
+
+                def noted(*_a: object, k2: str = k_, f2: str = field_, was2: str = was_,
+                          v2: tk.StringVar = sv_) -> None:
+                    if v2.get() == was2:
+                        ind_edit.pop((k2, f2), None)
+                    else:
+                        ind_edit[(k2, f2)] = v2.get()
+                    ind_dirty()
+                sv_.trace_add("write", noted)
+        ind_grid.columnconfigure(2, weight=1)
+        wheel_over(ind_grid, ind_canvas)
+        ind_count.set(f"{len(rows):,} creature(s)" + (f", showing {len(shown):,}" if len(shown) < len(rows) else ""))
+        ind_dirty()
+    ib2_ = ttk.Button(ind_bar, text="Import notes...", command=lambda: (import_notes(), build_individuals()))
+    ib2_.pack(side="left")
+    tooltip(ib2_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
+                  "look, and keep it against each creature it names. The creature file still wins: a color is "
+                  "taken only where the file has none, and your own picks are left alone.")
+    ub2_ = ttk.Button(ind_bar, text="Undo import", command=lambda: (undo_notes(), build_individuals()))
+    ub2_.pack(side="left", padx=(6, 0))
+    tooltip(ub2_, "Take back everything the imports filled in for this mod. Anything you have changed by hand "
+                  "since is left as it is.")
+    ttk.Label(ind_bar, text="   Search:").pack(side="left")
+    ind_fe = ttk.Entry(ind_bar, textvariable=ind_find, width=22)
+    ind_fe.pack(side="left", padx=(4, 2))
+    ind_fe.bind("<Return>", lambda e: build_individuals())
+    ttk.Button(ind_bar, text="x", width=2,
+               command=lambda: (ind_find.set(""), build_individuals())).pack(side="left", padx=(0, 10))
+    ind_save_b = tk.Button(ind_bar, text="Save", command=lambda: ind_save(), bg="#2f6fb5", fg="white",
+                           activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10)
+    ind_save_b.pack(side="left")
+    ind_save_b.config(state="disabled")
+    tooltip(ind_save_b, "Keep these against their creatures. Only the role and the look are touched.")
+    ac_ = ttk.Checkbutton(ind_bar, text="All creatures", variable=ind_all, command=lambda: build_individuals())
+    ac_.pack(side="left", padx=(10, 0))
+    tooltip(ac_, "Off: only creatures something is kept against. On: every creature with a note of any kind, "
+                 "to write a role or a look for one that has none.")
+    ttk.Label(ind_bar, textvariable=ind_count, foreground="#555").pack(side="left", padx=10)
+    ttk.Label(ind_bar, textvariable=ind_say, foreground="#1a5fb4").pack(side="left")
 
     ttk.Label(look_bar, text="Section:").pack(side="left", padx=(0, 4))
     look_box = ttk.Combobox(look_bar, textvariable=look_sec, values=["race_terms"], state="readonly", width=22)
