@@ -4719,6 +4719,11 @@ def run_gui() -> None:
                    "and the batch tools. Gallery is the usual cards. Whichever you leave it on is remembered.")
     ttk.Radiobutton(btns, text="Table", value="table", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
+    look_btn = ttk.Radiobutton(btns, text="Looks", value="looks", variable=view_var, style="View.Toolbutton",
+                               command=lambda: show_view())
+    look_btn.pack(side="left", padx=(2, 0))
+    tooltip(look_btn, "looks.json: the words every description is built from. Edit a race, a role, an outfit "
+                      "and the next picture uses it.")
     gen_tab_btn = ttk.Radiobutton(btns, text="Propose", value="generate", variable=view_var, style="View.Toolbutton",
                                   command=lambda: show_view())
     gen_tab_btn.pack(side="left", padx=(2, 0))
@@ -4728,11 +4733,6 @@ def run_gui() -> None:
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
     ttk.Radiobutton(btns, text="Problems", value="fix", variable=view_var, style="View.Toolbutton",
                     command=lambda: show_view()).pack(side="left", padx=(2, 0))
-    look_btn = ttk.Radiobutton(btns, text="Looks", value="looks", variable=view_var, style="View.Toolbutton",
-                               command=lambda: show_view())
-    look_btn.pack(side="left", padx=(2, 0))
-    tooltip(look_btn, "looks.json: the words every description is built from. Edit a race, a role, an outfit "
-                      "and the next picture uses it.")
     search_var = tk.StringVar(value="")
     ttk.Label(btns, text="Search:").pack(side="left", padx=(22, 4))
     search_entry = ttk.Entry(btns, textvariable=search_var, width=24)
@@ -8499,24 +8499,23 @@ def run_gui() -> None:
             return next((b for b in FACE_BANKS if b["name"] == bank_v.get()), FACE_BANKS[0])
         brow = tk.Frame(fbox, bg=BG)
         brow.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        if len(FACE_BANKS) > 1:                                      # one bank needs no list to choose from
-            tk.Label(brow, text="Bank:", bg=BG).pack(side="left", padx=(0, 4))
-            bcb_ = ttk.Combobox(brow, textvariable=bank_v, values=[b["name"] for b in FACE_BANKS],
-                                state="readonly", width=22)
-            bcb_.pack(side="left", padx=(0, 8))
-            tooltip(bcb_, "Which bank portraits start from. Each is its own folder, so several can sit on the "
-                          "disk and this switches between them.")
+        tk.Label(brow, text="Bank:", bg=BG).pack(side="left", padx=(0, 4))
+        bcb_ = ttk.Combobox(brow, textvariable=bank_v, values=[b["name"] for b in FACE_BANKS],
+                            state="readonly", width=22)
+        bcb_.pack(side="left", padx=(0, 8))
+        tooltip(bcb_, "Which bank portraits start from. Each is its own folder, so several can sit on the disk "
+                      "and this switches between them. Download gets the one picked here.")
 
-            def bank_picked(_e: object = None) -> None:
-                try:
-                    pg_ = generator_module()
-                    pg_.save_patch(pg_.load_settings(),              # type: ignore[union-attr]
-                                   {"face_bank": {"folder": bank_now()["folder"]}})
-                except Exception as e_:  # noqa: BLE001
-                    messagebox.showwarning("Portrait Scout", str(e_), parent=box)
-                    return
-                faces_state()
-            bcb_.bind("<<ComboboxSelected>>", bank_picked)
+        def bank_picked(_e: object = None) -> None:
+            try:
+                pg_ = generator_module()
+                pg_.save_patch(pg_.load_settings(),                  # type: ignore[union-attr]
+                               {"face_bank": {"folder": bank_now()["folder"]}})
+            except Exception as e_:  # noqa: BLE001
+                messagebox.showwarning("Portrait Scout", str(e_), parent=box)
+                return
+            faces_state()
+        bcb_.bind("<<ComboboxSelected>>", bank_picked)
         babout = tk.Label(brow, text="", bg=BG, fg="#5a4a00", justify="left", wraplength=700, anchor="w")
         babout.pack(side="left")
         fbtn = ttk.Button(fbox, text="Download faces")
