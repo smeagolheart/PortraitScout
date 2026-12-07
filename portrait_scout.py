@@ -5076,14 +5076,26 @@ def run_gui() -> None:
         """How a picture is named in the tag store."""
         return os.path.normcase(os.path.normpath(str(q)))
 
+    def sex_word(s: object) -> str:
+        """One spelling for a sex. "Neither" is the creature file's fourth value and says no more than Other
+        does, so the pool offers one of them; and a sex typed by hand was making a second entry of its own."""
+        low = str(s or "").strip().casefold()
+        return {"male": "Male", "female": "Female", "other": "Other", "neither": "Other"}.get(low, "")
+
+    def race_canon(name: object) -> str:
+        """A race typed by hand, spelled as the analysis spells it, so duergar and Duergar are one entry."""
+        s = str(name or "").strip()
+        pool_who()                                                   # which is what builds the map
+        return (state.get("race_canon") or {}).get(s.casefold(), s)
+
     def pic_who(q: object) -> Tuple[str, str]:
         """What is in a picture: marked by hand if it has been, else taken from the creature it was made for.
 
         A picture made elsewhere and imported was made for nobody, so nothing can be told from its name. Marking
         it demonic male puts it where the race and sex pickers can find it, same as a generated one."""
         got = (st.get("pool_tags") or {}).get(tag_key(q))
-        if isinstance(got, (list, tuple)) and len(got) == 2:
-            return (str(got[0] or ""), str(got[1] or ""))
+        if isinstance(got, (list, tuple)) and len(got) == 2:         # spelled as the analysis spells it, so a
+            return (race_canon(got[0]), sex_word(got[1]))            # mark never makes an entry of its own
         return pool_who().get(made_from(Path(str(q)).name), ("", ""))
 
     def pool_who() -> Dict[str, Tuple[str, str]]:
@@ -5099,7 +5111,9 @@ def run_gui() -> None:
                     by[u_] = own_.get(u_) or (str(o.get("race") or ""), str(o.get("sex") or ""))
                     #                          the six Kuldahar peasants were all "Human Male" on the row, so
                     #                          "Only Human Male" in the pool showed the three women too
+            by = {k: (v[0], sex_word(v[1])) for k, v in by.items()}
             state["pool_who"] = by
+            state["race_canon"] = {v[0].casefold(): v[0] for v in by.values() if v[0]}   # for a typed race
         return state["pool_who"]                                     # type: ignore[return-value]
 
     def pool_by_cre() -> Dict[str, List[Path]]:
@@ -5434,14 +5448,15 @@ def run_gui() -> None:
         rb_.grid(row=0, column=1, sticky="w", pady=2)
         tooltip(rb_, "Type one of your own if it is not listed.")
         ttk.Label(box, text="Sex:").grid(row=1, column=0, sticky="e", padx=(0, 6), pady=2)
-        ttk.Combobox(box, textvariable=sex_v, values=["", "male", "female"], state="readonly", width=22
-                     ).grid(row=1, column=1, sticky="w", pady=2)
+        ttk.Combobox(box, textvariable=sex_v, values=["", "Male", "Female", "Other"], state="readonly", width=22
+                     ).grid(row=1, column=1, sticky="w", pady=2)     # as the analysis spells them
         ttk.Label(box, foreground="#555", wraplength=330, justify="left",
                   text="Leave a box empty to say nothing about it. The pickers and the Only boxes then pass "
                        "it by.").grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         def put(race_: str, sex_: str) -> None:
             tags = st.setdefault("pool_tags", {})
+            race_, sex_ = race_canon(race_), sex_word(sex_)          # written in the one spelling
             for q_ in qs:
                 if race_ or sex_:
                     tags[tag_key(q_)] = [race_, sex_]
@@ -6479,6 +6494,7 @@ def run_gui() -> None:
         """Take one of the spare pictures already made (Propose and the Auto view). The ones made for a creature of
         the same race and sex come first, and for a decloned creature the rest of its own bunch come first of all.
         on_take gets the picture chosen; say reports."""
+        mine = (race_canon(mine[0]), sex_word(mine[1]))              # the one spelling, as the pool holds them
         generic = not any(mine)
         PICK_CELL = THUMB_W + 22                                     # a thumbnail, its padding and its border
         kin = {str(c).upper() for c in (kin or set())}
@@ -13138,7 +13154,7 @@ def run_gui() -> None:
             spare_hold.clear()
             if generic:
                 return
-            mine = (str(r.get("race") or ""), str(r.get("sex") or ""))
+            mine = (race_canon(r.get("race")), sex_word(r.get("sex")))   # the one spelling, as the pool holds
             if state.get("pool_files") is None:
                 state["pool_files"] = spare_pictures(pool_folder(), pool_used())
             taken_ = set((st.get("pool_from") or {}).values())       # type: ignore[union-attr]
