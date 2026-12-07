@@ -3285,9 +3285,10 @@ def esc_closes(w: object) -> None:
         pass
 
 
-def image_seed(path: str) -> Optional[int]:
-    """The seed a generated picture was painted from, read from what the engine wrote into the PNG
-    ("Seed: 2238394058"). A touched-up copy or a game-size .bmp asks the picture it was made from."""
+def image_params(path: str) -> str:
+    """Everything the engine wrote into a generated picture - the prompt it was painted from, the seed, the
+    model, the lot. A touched-up copy or a game-size .bmp asks the picture it was made from. Empty when
+    there is nothing to read: no Pillow, not a PNG, or a picture from somewhere else."""
     q = plain_of(path)
     if q.suffix.lower() == ".bmp":                               # Name_c1_..._169x266_z12_m0_1.bmp -> its .png
         base = CUT_MARK.sub("", q.name)
@@ -3298,10 +3299,21 @@ def image_seed(path: str) -> Optional[int]:
     try:
         from PIL import Image
         with Image.open(q) as im:
-            info = str(im.info.get("parameters") or "")
+            return str(im.info.get("parameters") or "")
     except Exception:  # noqa: BLE001 - no Pillow, not a PNG, or no text in it
-        return None
-    m = re.search(r"\bSeed:\s*(\d+)", info)
+        return ""
+
+
+def image_prompt(path: str) -> str:
+    """The prompt a picture was painted from, by itself: what was asked for, without the negative prompt or
+    the settings written after it. Ready to paste back into the box it came from."""
+    txt = image_params(path)
+    return re.split(r"\nNegative prompt:|\nSteps:", txt, maxsplit=1)[0].strip()
+
+
+def image_seed(path: str) -> Optional[int]:
+    """The seed a generated picture was painted from ("Seed: 2238394058")."""
+    m = re.search(r"\bSeed:\s*(\d+)", image_params(path))
     return int(m.group(1)) if m else None
 
 
@@ -9458,6 +9470,14 @@ def run_gui() -> None:
         root.clipboard_append(txt)
         status.set(f"Copied {txt}")
 
+    def copy_text_quiet(txt: str) -> None:
+        """To the clipboard without saying the whole of it back. The shared copier echoes what it copied,
+        which suits a creature's name and not a prompt running to several hundred characters."""
+        if not txt:
+            return
+        root.clipboard_clear()
+        root.clipboard_append(txt)
+
     def read_box(w: object) -> str:
         """Everything a box holds, whether it is a one-line Entry or a roomy Text."""
         try:
@@ -9478,8 +9498,7 @@ def run_gui() -> None:
             shared copier is written for a creature's name."""
             if not txt:
                 return
-            root.clipboard_clear()
-            root.clipboard_append(txt)
+            copy_text_quiet(txt)
             tell(f"Copied {len(txt)} characters: {txt[:48]}" + ("..." if len(txt) > 48 else ""))
 
         def grab() -> None:
@@ -12056,6 +12075,12 @@ def run_gui() -> None:
             menu.add_separator()
             menu.add_command(label=f"Save {Path(path).name} as...", command=lambda: save_image(dlg, Path(path).name, None, path))
             menu.add_command(label="Open full size", command=lambda: view_full(path))
+            pr_ = image_prompt(path)                                 # what this one was painted from
+            if pr_:
+                menu.add_command(label="Copy prompt",
+                                 command=lambda t=pr_: (copy_text_quiet(t),
+                                                        gstat.set(f"Copied the prompt this was painted from, "
+                                                                  f"{len(t)} characters")))
             sd_ = image_seed(path)
             menu.add_separator()
             if sd_ is None:
