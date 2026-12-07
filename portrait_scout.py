@@ -2631,6 +2631,13 @@ document.addEventListener('keydown',e=>{{if(e.key==='Escape')document.querySelec
 """
 
 
+def _starts_bm(path: str) -> bool:
+    """Whether a file begins BM - a .bmp already, to copy rather than convert. Opened in a with: the handle
+    was left to the collector before, which Python warns about and Windows feels when the file is reused."""
+    with open(path, "rb") as fh:
+        return fh.read(2) == b"BM"
+
+
 def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optional[Callable] = None,
                game_dir: str = "", prefix: str = "S9") -> dict:
     """Write the proposed portraits as a ready-to-install WeiDU mod: the pictures, the installer, a readme and the
@@ -2651,7 +2658,8 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
         used = [_read_set(p)[1] for p in (root / "portraits").glob("*/portraits.txt")] if (root / "portraits").is_dir() else []
         comp = max(used + [90]) // 10 * 10 + 10
     sdir.mkdir(parents=True, exist_ok=True)
-    rows, skipped, files = [], [], set()
+    rows, skipped = [], []
+    files: Dict[str, str] = {}                                       # creature file -> the picture written for it
     for e in entries:
         cres = [c.upper() for c in e.get("cres", []) if c and len(c) <= 8 and not re.search(r'[~%"\\/:*?<>|\s.]', c)]
         src = str(e.get("image") or "")
@@ -2660,7 +2668,15 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
             continue
         bmp = cres[0]
         if bmp in files:
-            skipped.append(f"{e['name']}: {bmp}.CRE already has a portrait in this export")
+            #   Only a word when something is actually lost. A creature with no proposal of its own, set to
+            #   wear a copy of another face, is dropped here whenever a real proposal has already given its
+            #   creature file a portrait - which is the proposal winning, not a casualty, and listing it had
+            #   ten of them looking like damage under a green No problems. Said still when a second picture
+            #   wanted the same file, or when the rest of this entry's files go unwritten with it.
+            rest_ = [c for c in cres if c not in files]
+            if rest_ or not (e.get("point_at") or os.path.normcase(src) == os.path.normcase(files[bmp])):
+                skipped.append(f"{e['name']}: {bmp}.CRE already has a portrait in this export"
+                               + (f", so {', '.join(c + '.CRE' for c in rest_)} got none" if rest_ else ""))
             continue
         if e.get("point_at"):                                        # a face it already wears in the game: the
             for c in cres:                                           # creature is pointed at it, nothing is copied
@@ -2671,14 +2687,14 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
             if convert:
                 box_ = e.get("box")
                 convert(src, str(dst), box_) if box_ else convert(src, str(dst))   # a framing chosen by hand, or the middle
-            elif open(src, "rb").read(2) == b"BM":
+            elif _starts_bm(src):
                 shutil.copyfile(src, dst)
             else:
                 raise ValueError("not a .bmp picture")
         except Exception as ex:  # noqa: BLE001
             skipped.append(f"{e['name']}: {Path(src).name or 'no picture'} could not be used ({ex})")
             continue
-        files.add(bmp)
+        files[bmp] = src
         for c in cres:
             rows.append([c, bmp, e["name"], str(e.get("areas", "")), "1"])
     cl_rows: List[List[str]] = []                                    # copies of a creature file that stands in
@@ -2698,7 +2714,7 @@ def export_mod(folder: str, set_name: str, entries: List[dict], convert: Optiona
             except Exception as ex:  # noqa: BLE001
                 skipped.append(f"{e['name']}: a copy for {ar_} could not be made ({ex})")
                 continue
-            files.add(nm_)
+            files[nm_] = img_
             cl_rows.append([cres[0], str(ar_).upper(), str(int(x_)), str(int(y_)), nm_, str(e["name"]),
                             str(len(cl_rows) + 1)])
     (sdir / "clones.txt").write_text("\n".join(

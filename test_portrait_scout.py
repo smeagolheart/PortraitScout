@@ -482,3 +482,46 @@ class AnUnwrittenRaceKeepsOffTheBank(unittest.TestCase):
 
     def test_the_template_no_longer_tells_the_model_what_it_is_not(self):
         self.assertNotIn("not of a person", pg._RACE_UNWRITTEN)
+
+
+class TheExportOnlyReportsWhatItLost(unittest.TestCase):
+    """A creature with no proposal, set to wear a copy of another face, is dropped when a real proposal has
+    already given its creature file a portrait. That is the proposal winning. Ten of those listed as left out
+    under a green No problems read as damage, so they are reported only when something really went unwritten."""
+
+    def run_export(self, entries):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS-TEST"
+            pic = Path(d) / "a.bmp"
+            pic.write_bytes(b"BM" + b"\0" * 64)
+            other = Path(d) / "b.bmp"
+            other.write_bytes(b"BM" + b"\0" * 64)
+            for e in entries:
+                if e.get("image") == "A":
+                    e["image"] = str(pic)
+                elif e.get("image") == "B":
+                    e["image"] = str(other)
+            return ps.export_mod(str(root), "test", entries)
+
+    def test_an_inherited_face_the_proposal_covered_is_not_reported(self):
+        got = self.run_export([{"name": "Guard (63GRDMN)", "cres": ["63GRDMN"], "image": "A", "areas": ""},
+                               {"name": "Guard", "cres": ["63GRDMN"], "point_at": "OLDPORT", "areas": ""}])
+        self.assertEqual(got["skipped"], [])
+
+    def test_a_second_picture_for_the_same_file_still_is(self):
+        got = self.run_export([{"name": "Guard (63GRDMN)", "cres": ["63GRDMN"], "image": "A", "areas": ""},
+                               {"name": "Other Guard", "cres": ["63GRDMN"], "image": "B", "areas": ""}])
+        self.assertEqual(len(got["skipped"]), 1)
+        self.assertIn("63GRDMN", got["skipped"][0])
+
+    def test_the_same_picture_twice_is_not_reported(self):
+        got = self.run_export([{"name": "Guard", "cres": ["63GRDMN"], "image": "A", "areas": ""},
+                               {"name": "Guard again", "cres": ["63GRDMN"], "image": "A", "areas": ""}])
+        self.assertEqual(got["skipped"], [])
+
+    def test_creature_files_that_went_unwritten_are_named(self):
+        got = self.run_export([{"name": "Guard", "cres": ["63GRDMN"], "image": "A", "areas": ""},
+                               {"name": "Pair", "cres": ["63GRDMN", "63GRDFN"], "image": "A", "areas": ""}])
+        self.assertEqual(len(got["skipped"]), 1)
+        self.assertIn("63GRDFN.CRE got none", got["skipped"][0])
