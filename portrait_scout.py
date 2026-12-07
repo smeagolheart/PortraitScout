@@ -7899,12 +7899,29 @@ def run_gui() -> None:
     #   and updating it means replacing the file on that same tag, which every copy picks up with no new
     #   version of the program. A bank in another style would be another tag beside this one.
     FACES_URL = "https://github.com/smeagolheart/PortraitScout/releases/download/faces-realistic/PortraitScout-faces.zip"
+    #   The banks on offer. A bank is only a folder of faces, and face_bank.folder in the generator's settings
+    #   says which one is used, so another one is an entry here and a release of its own - no new tag on this
+    #   one, nothing moved, and both can sit on the disk at once to switch between.
+    FACE_BANKS = [
+        {"name": "Realistic (SFHQ)", "folder": "faces", "url": FACES_URL,
+         "about": "Synthetic photographs of faces that do not belong to anybody, from SFHQ (MIT License). "
+                  "About 890 MB."},
+    ]
     NI_DL = "https://github.com/Argent77/NearInfinity/releases"
     JAVA_DL = "https://adoptium.net/"
 
-    def faces_count() -> int:
-        """How many adult faces the bank has (faces\\human\\male and female)."""
-        d_ = Path(__file__).resolve().parent / "faces" / "human"
+    def bank_folder_now() -> str:
+        """Which bank is in use: face_bank.folder in the generator's settings, or faces."""
+        try:
+            pg_ = generator_module()
+            got = str(((pg_.load_settings() or {}).get("face_bank") or {}).get("folder") or "")   # type: ignore[union-attr]
+        except Exception:  # noqa: BLE001 - the generator may not be there
+            got = ""
+        return got or "faces"
+
+    def faces_count(folder: str = "") -> int:
+        """How many adult faces a bank has (its human\\male and female)."""
+        d_ = Path(__file__).resolve().parent / (folder or bank_folder_now()) / "human"
         n_ = 0
         for sx_ in ("male", "female"):
             try:
@@ -8069,11 +8086,9 @@ def run_gui() -> None:
             ttk.Button(head, text="Check again", command=again_).pack(side="left", padx=10)
         tk.Label(box, bg=BG, justify="left", wraplength=980, fg="#5a4a00",
                  text="Portrait Scout builds the prompt, sends it, and turns the picture into a game portrait. The "
-                      "generator itself and its models are many gigabytes and separately licensed, so they are not in "
-                      "the repository. Set one up once. Forge Neo with FLUX.2 Klein needs Windows, an NVIDIA card with "
-                      "16 GB of video memory, 16 GB of RAM (32 GB loads the model faster) and about 30 GB of free "
-                      "disk; the older Forge with FLUX.1 about 8 GB of video memory and 15 GB of disk. Less, or no "
-                      "graphics card: Video memory, under Defaults (slower). Or use a generator of your own (below)."
+                      "generator itself and its models are many gigabytes and separately licensed, so they are not "
+                      "in the repository. Pick one below and follow its steps - only that one's are shown. Already "
+                      "run a generator? My own generator is three fields and nothing to install."
                  ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
 
         def step(n: int, text: object, buttons: List[Tuple[str, object]], where: object = None) -> None:
@@ -8189,21 +8204,38 @@ def run_gui() -> None:
         pick = tk.StringVar(value=str(which))
         picker = tk.Frame(box, bg=BG)
         picker.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 4))
-        neo_f, old_f = tk.Frame(box, bg=BG), tk.Frame(box, bg=BG)
-        neo_f.grid(row=3, column=0, columnspan=2, sticky="w")
-        old_f.grid(row=3, column=0, columnspan=2, sticky="w")
+        neo_f, old_f, own_f = tk.Frame(box, bg=BG), tk.Frame(box, bg=BG), tk.Frame(box, bg=BG)
+        for f_ in (neo_f, old_f, own_f):
+            f_.grid(row=3, column=0, columnspan=2, sticky="w")
+        tabs_ = {"neo": neo_f, "old": old_f, "own": own_f}
+        #   What each one costs, said on its own tab rather than in one paragraph covering all three. Somebody
+        #   who already runs a generator should not have to read the requirements of two they will never install
+        NEEDS = {
+            "neo": ("Windows, an NVIDIA card with 16 GB of video memory, 16 GB of RAM (32 GB loads the model "
+                    "faster) and about 30 GB of free disk. Less video memory still works: set it under "
+                    "Defaults, below - the model loads in parts, slower."),
+            "old": ("About 8 GB of video memory and 15 GB of disk. Older than Forge Neo and the newest styles "
+                    "are not written against it, but it asks far less of the card."),
+            "own": ("Nothing here to install. Anything with an Automatic1111 / Forge API will do, with any "
+                    "model, running on this machine or another one - started with its API switched on (--api)."),
+        }
+        need_l = tk.Label(box, bg=BG, fg="#5a4a00", justify="left", wraplength=980, anchor="w")
+        need_l.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
         def picked() -> None:
             state["setup_engine"] = pick.get()
-            (neo_f if pick.get() == "neo" else old_f).tkraise()
-            (old_f if pick.get() == "neo" else neo_f).lower()
+            tabs_.get(pick.get(), neo_f).tkraise()
+            for k_, f_ in tabs_.items():
+                if k_ != pick.get():
+                    f_.lower()
+            need_l.config(text="Needs: " + NEEDS.get(pick.get(), ""))
             try:                                                     # Check files looks at Forge Neo's steps
                 crow_.grid() if pick.get() == "neo" else crow_.grid_remove()
             except NameError:
                 pass
-        for val, lab in (("neo", "Forge Neo (FLUX.2 Klein)"), ("old", "Forge (FLUX.1 dev, one file)")):
-            tk.Radiobutton(picker, text=lab, value=val, variable=pick, bg=BG, activebackground=BG,
-                           command=picked).pack(side="left", padx=(0, 12))
+        for val, lab in (("neo", "Forge Neo"), ("old", "Forge"), ("own", "My own generator")):
+            ttk.Radiobutton(picker, text=lab, value=val, variable=pick, style="View.Toolbutton",
+                            command=picked, width=18).pack(side="left", padx=(0, 4))
 
         # ---- Forge Neo: what the styles are written against now ----
         step(0, [("1.  Install ", 0), ("git", 1), (" and ", 0), ("uv", 1),
@@ -8371,14 +8403,109 @@ def run_gui() -> None:
              [("Download LoRA", lambda: webbrowser.open(LORA_DL)),
               ("Open folder", lambda: open_make(str(here / "engine" / "webui" / "models" / "Lora"),
                                                 str(here / "engine"), str(here)))], old_f)
+
+        # ---- a generator of your own: nothing to install, so no steps - an address, a test and a save ----
+        def own_now() -> str:
+            """The address already set, so somebody coming back sees what they put in."""
+            try:
+                pg_ = generator_module()
+                return str(((pg_.load_settings() or {}).get("engine") or {}).get("url") or "")   # type: ignore[union-attr]
+            except Exception:  # noqa: BLE001 - the generator may not be there at all
+                return ""
+        own_url = tk.StringVar(value=own_now() or "http://127.0.0.1:7860")
+        own_say = tk.StringVar(value="")
+        step(0, [("1.  Start your generator with its API on.", 1), ("  Automatic1111 and Forge want ", 0),
+                 ("--api", 1), (" on the command line (in webui-user.bat, on the COMMANDLINE_ARGS line). Without "
+                  "it the address answers in a browser but not to Portrait Scout.", 0)], [], own_f)
+        orow = tk.Frame(own_f, bg=BG)
+        orow.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        tk.Label(orow, text="2.  Its address:", bg=BG).pack(side="left")
+        ttk.Entry(orow, textvariable=own_url, width=34).pack(side="left", padx=(6, 6))
+
+        def own_test(save_: bool = False) -> None:
+            """Ask what is at that address, and keep it if asked. The same question the Propose tab's Test asks,
+            put where somebody who already runs a generator will look first."""
+            url_ = own_url.get().strip().rstrip("/")
+            if not url_:
+                own_say.set("Put the address in first.")
+                return
+            own_say.set(f"Asking {url_}...")
+
+            def work() -> None:
+                try:
+                    pg_ = generator_module()
+                    got = pg_.Engine({"engine": {"url": url_, "autostart": False}}).survey()   # type: ignore[union-attr]
+                except Exception as e:  # noqa: BLE001 - anything at all may be at that address
+                    root.after(0, lambda e_=e: own_say.set(
+                        f"Nothing answered at {url_} ({e_.__class__.__name__}). Is it running, with --api on?"))
+                    return
+
+                def done() -> None:
+                    bits = [f"{len(got.get(k) or []):,} {n}" for k, n in
+                            (("models", "model(s)"), ("samplers", "sampler(s)"))if got.get(k)]
+                    if not bits:
+                        own_say.set(f"Something answered at {url_}, but not like an Automatic1111 / Forge API.")
+                        return
+                    if not save_:
+                        own_say.set("It answered: " + ", ".join(bits)
+                                    + (f". Painting with {got['model']}." if got.get("model") else "")
+                                    + "  Press Use this one to keep it.")
+                        return
+                    try:
+                        pg_ = generator_module()
+                        pg_.save_patch(pg_.load_settings(),           # type: ignore[union-attr]
+                                       {"engine": {"url": url_, "autostart": False}})
+                    except Exception as e2:  # noqa: BLE001
+                        own_say.set(f"It answered, but the setting could not be saved: {e2}")
+                        return
+                    state["engine"] = None                           # talk to the new address from now on
+                    own_say.set("Saved. Portrait Scout will use it and will not try to start or stop it. "
+                                "Model, sampler and size are on the Propose tab under Generator settings.")
+                root.after(0, done)
+            threading.Thread(target=work, daemon=True).start()
+        ttk.Button(orow, text="Test", width=6, command=lambda: own_test(False)).pack(side="left")
+        blue_button(orow, "Use this one", lambda: own_test(True)).pack(side="left", padx=(6, 0))
+        tk.Label(own_f, textvariable=own_say, bg=BG, fg="#1a5fb4", justify="left", wraplength=840, anchor="w"
+                 ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        step(2, [("3.  Everything else is on the Propose tab", 1), (", under Generator settings: which model, "
+                 "sampler and scheduler (Test fills those lists from your generator), the picture size, steps "
+                 "and CFG. The prompts are yours to edit there too.", 0)], [], own_f)
         picked()
         # ---- the face bank: for either engine ----
         fbox = tk.Frame(box, bg=BG)
         fbox.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
         tk.Label(fbox, bg=BG, justify="left", wraplength=720, anchor="w",
-                 text="Face bank (about 550 MB): real-looking faces each portrait starts from, so no two look "
-                      "alike. Synthetic faces from SFHQ, MIT License. Downloaded and unpacked into the faces "
-                      "folder for you.").grid(row=0, column=0, sticky="w")
+                 text="Face bank: the faces each portrait starts from, so that twenty guards are not one guard "
+                      "twenty times. Downloaded and unpacked for you. Portraits can be made without one - the "
+                      "same words then paint much the same face every time.").grid(row=0, column=0, sticky="w")
+        bank_v = tk.StringVar(value=next((b["name"] for b in FACE_BANKS if b["folder"] == bank_folder_now()),
+                                         FACE_BANKS[0]["name"]))
+
+        def bank_now() -> dict:
+            """The bank the list is pointing at."""
+            return next((b for b in FACE_BANKS if b["name"] == bank_v.get()), FACE_BANKS[0])
+        brow = tk.Frame(fbox, bg=BG)
+        brow.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        if len(FACE_BANKS) > 1:                                      # one bank needs no list to choose from
+            tk.Label(brow, text="Bank:", bg=BG).pack(side="left", padx=(0, 4))
+            bcb_ = ttk.Combobox(brow, textvariable=bank_v, values=[b["name"] for b in FACE_BANKS],
+                                state="readonly", width=22)
+            bcb_.pack(side="left", padx=(0, 8))
+            tooltip(bcb_, "Which bank portraits start from. Each is its own folder, so several can sit on the "
+                          "disk and this switches between them.")
+
+            def bank_picked(_e: object = None) -> None:
+                try:
+                    pg_ = generator_module()
+                    pg_.save_patch(pg_.load_settings(),              # type: ignore[union-attr]
+                                   {"face_bank": {"folder": bank_now()["folder"]}})
+                except Exception as e_:  # noqa: BLE001
+                    messagebox.showwarning("Portrait Scout", str(e_), parent=box)
+                    return
+                faces_state()
+            bcb_.bind("<<ComboboxSelected>>", bank_picked)
+        babout = tk.Label(brow, text="", bg=BG, fg="#5a4a00", justify="left", wraplength=700, anchor="w")
+        babout.pack(side="left")
         fbtn = ttk.Button(fbox, text="Download faces")
         fbtn.grid(row=0, column=1, sticky="nw", padx=(10, 0))
         fmark = tk.Label(fbox, text="", bg=BG, font=("TkDefaultFont", 12, "bold"))
@@ -8390,11 +8517,14 @@ def run_gui() -> None:
         def faces_state() -> None:
             if not fnote.winfo_exists():
                 return
-            n_ = faces_count()
+            b_ = bank_now()
+            n_ = faces_count(b_["folder"])
             fmark.config(text="\u2714" if n_ else "\u2716", fg="#2e7d32" if n_ else "#b23b3b")
-            fnote.config(text=f"{n_:,} faces in the faces folder." if n_ else "No faces yet: portraits start from "
+            fnote.config(text=f"{n_:,} faces in {b_['folder']}\\." if n_ else "No faces yet: portraits start from "
                          "plain noise, and the same words paint the same face.")
             fbtn.config(text="Download again" if n_ else "Download faces")
+            if babout.winfo_exists():
+                babout.config(text=str(b_.get("about") or ""))
 
         def faces_say(frac: Optional[float], text: str, done: bool = False) -> None:
             def ui() -> None:
@@ -8418,13 +8548,15 @@ def run_gui() -> None:
             root.after(0, ui)
 
         def faces_get() -> None:
+            bank_ = bank_now()                                       # the one the list is pointing at
+            into_ = str(bank_["folder"]).strip("/\\") or "faces"
             here_ = Path(__file__).resolve().parent
             tmpd_ = here_ / "temp"
             part_ = tmpd_ / "faces-download.zip"
             try:
                 tmpd_.mkdir(exist_ok=True)
                 import urllib.request
-                req_ = urllib.request.Request(FACES_URL, headers={"User-Agent": "PortraitScout/" + VERSION})
+                req_ = urllib.request.Request(str(bank_["url"]), headers={"User-Agent": "PortraitScout/" + VERSION})
                 with urllib.request.urlopen(req_, timeout=60) as r_, open(part_, "wb") as f_:
                     total_ = int(r_.headers.get("Content-Length") or 0)
                     got_ = 0
@@ -8443,8 +8575,13 @@ def run_gui() -> None:
                         rel_ = i_.filename.replace("\\", "/")
                         if rel_.startswith("PortraitScout/"):         # packed to unzip beside the program's zip
                             rel_ = rel_[len("PortraitScout/"):]
-                        if not rel_.startswith("faces/") or ".." in rel_.split("/"):
+                        #   A bank's zip holds its own folder at the top. Taken as whatever that folder is
+                        #   called and written into the one this bank uses, so a bank can be unpacked beside
+                        #   another instead of over it
+                        head_ = rel_.split("/")[0]
+                        if "/" not in rel_ or ".." in rel_.split("/"):
                             continue
+                        rel_ = into_ + rel_[len(head_):]
                         dst_ = here_ / rel_
                         if dst_.is_file() and dst_.stat().st_size == i_.file_size:
                             continue                                 # already there
@@ -8619,10 +8756,6 @@ def run_gui() -> None:
             vcb_.bind("<<ComboboxSelected>>", set_vram)
         else:
             dbox.grid_remove()
-        tk.Label(box, bg=BG, fg="#5a4a00", justify="left", wraplength=980,
-                 text="Already run a generator of your own? None of the above is needed: open Generator settings on "
-                      "the Propose tab, put its address in url, and turn \"start it for me\" off. Anything "
-                      "with an Automatic1111 / Forge API will do, with any model.").grid(row=10, column=0, columnspan=2, sticky="w", pady=(8, 0))
         more = tk.Frame(box, bg=BG)
         more.grid(row=11, column=0, columnspan=2, sticky="w", pady=(8, 0))
         tk.Label(more, text="More information:", bg=BG, fg="#5a4a00").pack(side="left", padx=(0, 6))
