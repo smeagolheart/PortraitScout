@@ -9564,12 +9564,9 @@ def run_gui() -> None:
     DONE_BG = "#c7e3cb"                                              # a card that has been answered
 
     def name_link(lab: object, r: dict) -> None:
-        """A creature's name on the Problems tab, doing what a blue underlined word with a hand cursor
-        says it will: opening what it says. Judging whether two creatures should share a face means
-        reading their lines, and the tab had no way to."""
-        lab.bind("<Button-1>", lambda e: show_lines(r))              # type: ignore[attr-defined]
-        for ev_ in ("<Button-3>", "<Button-2>"):                     # the copy it used to do, out of the way
-            lab.bind(ev_, lambda e, t=str(r.get("name") or ""): copy_text(t))   # type: ignore[attr-defined]
+        """A creature's name on the Problems tab: click to copy it, as everywhere else. What it says is
+        behind the Lines button on the row, not behind the name."""
+        lab.bind("<Button-1>", lambda e, t=str(r.get("name") or ""): copy_text(t))   # type: ignore[attr-defined]
 
     def tint(w: object, bg: str) -> None:
         """A card and everything drawn on it in one color. The ttk buttons and the number box keep their own
@@ -9643,7 +9640,7 @@ def run_gui() -> None:
                 nl_.pack(side="left")
                 name_link(nl_, r_)
                 tooltip(nl_, (nm3_ + "\n\n" if short_nm != nm3_ else "")
-                        + "Read what it says. Right-click to copy its name.")
+                        + "Click to copy this creature's name.")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
                 most_n = max(0, len(sp_) - 1)                        # every place but the first
                 all_b = ttk.Button(row_, text="All", width=6)
@@ -9669,6 +9666,11 @@ def run_gui() -> None:
                 go_.pack(side="left", padx=(6, 0))
                 tooltip(go_, "Find this creature and its copies in the gallery, where each can be proposed "
                              "for like any other. The copies are named \u201c(copy 2)\u201d and so on.")
+                ln_b = ttk.Button(row_, text="Lines", width=6, command=lambda rr=r_: show_lines(rr))
+                ln_b.pack(side="left", padx=(6, 0))
+                tooltip(ln_b, "Read what this creature says. Whether two of them should share a face is a "
+                              "question its lines answer: a name and a speech is somebody, two words of "
+                              "greeting is anybody.")
                 most_ = max(Counter(a_ for a_, _x, _y, _n in sp_).values())
                 #   How crowded the worst area is, said in English at both ends: "1 of them in one place"
                 #   is no answer to how many stand together, and "all of them" reads better than repeating
@@ -9911,7 +9913,7 @@ def run_gui() -> None:
                     nl_.pack(fill="x")
                     if who_row:
                         name_link(nl_, who_row)
-                        tooltip(nl_, "Read what this one says. Right-click to copy its name.")
+                        tooltip(nl_, "Click to copy this creature's name, to find it in Gallery or Propose.")
                     else:
                         nl_.bind("<Button-1>", lambda e, t=nm_: copy_text(t))
                         tooltip(nl_, "Click to copy this creature's name, to find it in Gallery or Propose.")
