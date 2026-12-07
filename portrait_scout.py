@@ -5835,7 +5835,9 @@ def run_gui() -> None:
     rf_btn.pack(side="left", padx=(0, 6))
     tooltip(rf_btn, "Read the folder again: pictures added or deleted outside Portrait Scout, and marks left "
                     "on pictures that are gone.")
-    im_btn = ttk.Button(pool_bar, text="Import...", command=lambda: pool_import())
+    im_btn = tk.Button(pool_bar, text="Import...", bg="#2f6fb5", fg="white", activebackground="#245a94",
+                       activeforeground="white", relief="raised", bd=1, padx=8,
+                       command=lambda: pool_import())
     im_btn.pack(side="left", padx=(0, 6))
     tooltip(im_btn, "Copy pictures made anywhere else into the pool, where \"Use for...\" can hand them out. "
                     "Nothing need be named after a creature.")
