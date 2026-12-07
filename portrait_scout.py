@@ -5333,6 +5333,10 @@ def run_gui() -> None:
     def build_pool() -> None:
         for w_ in pool_grid.winfo_children():
             w_.destroy()
+        if state.get("pool_files") is None:                          # pool_list is what reads the folder, and
+            state["pool_files"] = spare_pictures(pool_folder(), pool_used())   # the pickers were filled before
+        #   it had. Refresh and Mark both clear the list on purpose, so the two boxes were built from nothing
+        #   every time and stood empty at "any". They are filled from the whole pool, not from what they leave
         pool_choices()
         files = pool_list()
         per = POOL_PER
@@ -5419,8 +5423,10 @@ def run_gui() -> None:
         box = ttk.Frame(w, padding=12)
         box.pack(fill="both", expand=True)
         now_ = pic_who(qs[0]) if len(qs) == 1 else ("", "")
+        marked_ = {str(v[0]) for v in (st.get("pool_tags") or {}).values()
+                   if isinstance(v, (list, tuple)) and v and v[0]}   # a race typed once comes back as a choice
         races = sorted({x for o in (all_rows() if state["res"] else []) for x in [str(o.get("race") or "")] if x}
-                       | {x[0] for x in pool_who().values() if x[0]} | ({now_[0]} if now_[0] else set()))
+                       | {x[0] for x in pool_who().values() if x[0]} | marked_ | ({now_[0]} if now_[0] else set()))
         race_v = tk.StringVar(value=now_[0])
         sex_v = tk.StringVar(value=now_[1])
         ttk.Label(box, text="Race:").grid(row=0, column=0, sticky="e", padx=(0, 6), pady=2)
