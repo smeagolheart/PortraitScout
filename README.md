@@ -37,9 +37,13 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 | Tab                 | What it holds |
 |-------------------------------------|
 | **Gallery**         | Creatures as cards with their portraits, 200 to a page. Opens here. |
+| **Expanded**        | The gallery opened out: pictures made for every creature listed, to pick from. |
 | **Table**           | Every speaker, sortable, with lines, portrait, race, gender, animation, creature files and areas. |
+| **Looks**           | The words pictures are built from: `looks.json` for races and roles, and what is kept against one named creature. |
 | **Propose**         | Choose a picture for a creature, or make one, and crop it to a game portrait. |
+| **Pool**            | Every picture made and not used, to hand out, import or delete. |
 | **Proposals**       | Everything you have chosen a picture for, and the exports. |
+| **Problems**        | What stands between the proposals and an export: two creatures wanting one creature file, a crowd sharing one face. |
 
 **Search** (or **Ctrl+F**) filters Table and Gallery; every word must match. **Sort** orders by lines or name, either way round - so does clicking a table heading. **Party NPCs** off hides the joinable ones. Both are remembered.
 
@@ -75,7 +79,7 @@ Two engines are set up for, and anything else with an Automatic1111 / Forge API 
 - **[Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) with FLUX.2 Klein 9B**, in an `engine-neo` folder - what the newest styles are written against. Cloned with git, three model files (~18.4 GB), 4 steps at CFG 1. 16 GB of graphics memory at fp8; less works with Setup's **Video memory** set to Low, slower.
 - **[Stable Diffusion WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge) with FLUX.1 dev**, in an `engine` folder - a 1.7 GB package and one 12 GB model file, no git. An 8 GB card is comfortable; 6 GB works, slower.
 
- **Setup** (the blue button, top right) shows the steps of either with download links as buttons (pick the engine at the top); [generator/README.md](generator/README.md) has the detailed instructions, the model links and the `settings.json` to go with each.
+ **Setup** (the blue button, top right) has a tab for each - **Forge Neo**, **Forge** and **My own generator** - and shows only the steps of the one picked, with what that one needs above them. My own generator has nothing to install: an address, **Test** to ask what is answering there (it fills the model, sampler and scheduler lists from your generator), and **Use this one** to keep it. [generator/README.md](generator/README.md) has the detailed instructions, the model links and the `settings.json` to go with each.
 
 - **Description** comes from the creature's gender, race and animation, plus a face drawn from its own file - shape, nose, hair, sometimes a scar. The same creature always gets the same face, and creatures sharing a portrait share it, so a decloned crowd comes out as different people. Edit it freely; what you type wins.
 - **Race**, **Gender** and **Role** start from the creature's own file and do nothing until you change one, which rewrites the description. With no creature selected they are the whole description.
@@ -87,7 +91,7 @@ Two engines are set up for, and anything else with an Automatic1111 / Forge API 
   - **Mood** is the expression. *Neutral* asks for a calm one. *Any* lets Vary faces pick one for each picture, mostly calm: neutral, a faint smile, thoughtful, the odd grin. Angry and Fierce are never picked for you; choose them as the Mood.
   - **Outfit** is what they wear. *By role* takes the role's own: padded armor for a fighter, a homespun tunic or kirtle for a peasant, a velvet doublet or gown for a noble. Pick one to put a fighter in mail or a peasant in rags. The creature's colors go into it.
   - Sprites with a look of their own keep it: the Fat Man is drawn very fat, bald and clean-shaven, and the Ogre, Half Ogre and Hobgoblin in their horned helmets.
-  - The lists live in `role_terms`, `outfit_terms`, `look_terms`, `scar_terms`, `grime_terms`, `mood_terms` and `sprite_terms` in `generator/settings.json`.
+  - The lists live in `role_terms`, `outfit_terms`, `look_terms`, `scar_terms`, `grime_terms`, `mood_terms` and `sprite_terms` in `generator/looks.json`, which the **Looks** tab edits without leaving the program.
 - **Background** is what is behind the creature in the image. `{random}` picks one of the muted earth schemes in `background_palettes` for generating a generic Baldur's Gate style background.
 - **LoRA** off drops the `<lora:...>` part - worth it for creatures with features of their own, like horns or green skin, that a LoRA might paint away.
 - **Select image...** takes a picture you already have. With no generator set up, **Generate** is grayed and a notice offers **Set it up...**; choosing a file still works. **Hide generator settings** folds away the description, the pickers, the background and that notice, for when you are only working from files.
@@ -112,6 +116,33 @@ Any picture will do - **Create mod...** cuts each one to the portrait's shape, s
 
 **Save to-do list...** writes one, one line per creature file, without creating a WeiDU mod.
 
+### The pool
+
+Every picture made and not used is **spare**, and the **Pool** tab is all of them: search them, narrow them by
+race and sex, sort by newest, creature or folder. **Use for...** hands the ticked ones to creatures you pick -
+one picture to all of them, or several dealt out in turn, so twenty commoners can be given twenty faces at once.
+
+**Import...** copies in pictures made anywhere else - another generator, a website, a set someone sent you -
+whatever they are called. Imported pictures belong to nobody, so **Mark as...** on a picture's menu says what
+is in one (a race, a sex, either left empty), which puts it where the pickers and **Use for...** can find it.
+Several ticked pictures take one mark together. **Refresh** reads the folder again and says what it found.
+
+*(**Propose from folder...**, on the Proposals tab, is the other way in, and matches by file name instead -
+for a set already named after creature files.)*
+
+### Problems
+
+**Problems** is what stands between the proposals and an export, in three sections: what is unanswered, what
+you have decloned, and **Settled** - what you fixed and what you did, with everything you ignored kept under
+it and able to come back.
+
+Two kinds of problem. Two creatures that want the **same creature file** with different pictures: the game
+keeps one portrait per file, so one picture would win and the other go quietly. And one creature **standing in
+several places** - six Bear Tribe Warriors in one room are six actors pointing at one file. **Declone copy**
+answers both: it copies the creature file so each place can wear its own face, the way HPS's Declone Areas
+NPCs does. The copies install as a component of their own, so whoever installs your mod can take the portraits
+and leave the copies.
+
 ### Start from: the face bank
 
 The model paints nearly the same face for the same words, whatever the seed. **Start from** fixes that: each
@@ -119,10 +150,11 @@ picture starts from a real face, which the words then turn into the character.
 
 - **Face bank** (default): a new face from the `faces` folder for every picture, of the picture's own gender
   (`faces\human\male`, `faces\human\female`). `faces\human` is used for any race without a folder of its own
-  (`faces\elf`...), except duergar and svirfneblin, which are left to their words; children only use
-  `faces\child`. Faces are dealt like a shuffled deck, so none comes back until all have been used. Monsters
-  with a face like a person's (orcs, half-ogres, goblins, xvarts...) are painted in two passes: the bank face
-  first, then the creature in words. Beasts, kobolds and the undead are left to the words.
+  (`faces\elf`...); children only use `faces\child`. Faces are dealt like a shuffled deck, so none comes back
+  until all have been used. Monsters with a face like a person's (orcs, half-ogres, goblins, xvarts...) start
+  from a bank face too, and **Two passes** paints the creature over it in a second pass. An undead orc has a
+  face like any other; beasts, kobolds, skeletons and ghosts are left to the words. No race is kept off the
+  bank by default - `face_bank.skip` can still name one, at the cost of every one of them sharing a face.
 
   **Getting the faces:** the face bank is not in the repository. Press **Download faces** in
   Portrait Scout's setup window (**Setup**, top right; it opens by itself the first time): it fetches
@@ -140,7 +172,7 @@ ones. Any picture can be added to a bank folder (656x1024 is best; others are cu
 
 ### A portrait for every creature (the gallery's Expanded view)
 
-The **Gallery** opens on its **Expanded view** (called the Auto view before), which makes pictures for every creature listed in one go. The filters above (search, chips, party NPCs) decide which creatures are listed. Untick **Expanded**, beside the Gallery button, for the usual cards. The choice is remembered.
+The **Gallery** opens on its **Expanded view** (called the Auto view before), which makes pictures for every creature listed in one go. The filters above (search, chips, party NPCs) decide which creatures are listed. **Expanded** and **Gallery** are tabs of their own; press Gallery for the usual cards. The choice is remembered.
 
 **What it makes:**
 - Each creature gets **2** candidates (set by **Each**), made exactly as the Propose tab would make them: the creature's own description, role, sprite look, colors and face, with Vary faces on.
@@ -150,9 +182,8 @@ The **Gallery** opens on its **Expanded view** (called the Auto view before), wh
 
 **Choosing:**
 - The candidates show two creatures to a row, and the whole page scrolls.
-- **Click** a picture to pick it: it turns blue, **● Picked A**. Click it again to take the pick back. Right-click opens a picture full size.
-- A creature that already had a portrait or a proposal also shows it, first, as **Keep**. Pick that to keep it and use none of the new ones. A kept creature isn't made again.
-- **Apply picks** proposes everything picked in one go: each picture is cut to the portrait size and head zoom set in Propose (169x266 by default), just like **Use this**, and turns green, **✔ Proposed A**. Picks wait until you apply them, between sessions too.
+- **Click** a picture to propose it then and there: it is cut to the portrait size and head zoom set in Propose (169x266 by default), just like **Use this**, and turns green, **✔ Proposed A**. Click it again to take the proposal back. Right-click opens a picture full size.
+- A creature that already had a portrait or a proposal also shows it, first, as **Keep**. Choose that to keep it and use none of the new ones. A kept creature isn't made again.
 - **Crop**, above Reroll, moves the yellow box on a creature's pictures, which shows what the portrait keeps: − and + zoom, the arrows move it, and **Mid** goes back to the crop Propose uses. A picture already proposed is cut again to match.
 - **Reroll** throws away a creature's candidates and makes new ones. **Open in Propose** lets you work on it by hand. **Discard** deletes its pictures and takes it off the list.
 - **Discard unchosen** deletes the leftover candidates of every creature you've picked for. **Hide picked** shows only the ones with nothing picked or proposed.
