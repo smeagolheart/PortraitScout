@@ -8202,8 +8202,10 @@ def run_gui() -> None:
 
         which = state.get("setup_engine") or "neo"                   # which of the two is being set up
         pick = tk.StringVar(value=str(which))
-        picker = tk.Frame(box, bg=BG)
-        picker.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        pickwrap = tk.Frame(box, bg=BG)                              # the tabs and what the chosen one needs,
+        pickwrap.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 4))   # stacked in the one row
+        picker = tk.Frame(pickwrap, bg=BG)
+        picker.pack(anchor="w")
         neo_f, old_f, own_f = tk.Frame(box, bg=BG), tk.Frame(box, bg=BG), tk.Frame(box, bg=BG)
         for f_ in (neo_f, old_f, own_f):
             f_.grid(row=3, column=0, columnspan=2, sticky="w")
@@ -8219,8 +8221,8 @@ def run_gui() -> None:
             "own": ("Nothing here to install. Anything with an Automatic1111 / Forge API will do, with any "
                     "model, running on this machine or another one - started with its API switched on (--api)."),
         }
-        need_l = tk.Label(box, bg=BG, fg="#5a4a00", justify="left", wraplength=980, anchor="w")
-        need_l.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        need_l = tk.Label(pickwrap, bg=BG, fg="#5a4a00", justify="left", wraplength=980, anchor="w")
+        need_l.pack(anchor="w", pady=(4, 0))
 
         def picked() -> None:
             state["setup_engine"] = pick.get()
