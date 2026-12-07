@@ -86,6 +86,8 @@ Every picture made and not used is spare, and the **Pool** tab is all of them: s
 
 **Import...** copies in pictures made anywhere else, whatever they are called. Those belong to nobody, so **Mark as...** says what is in one (a race, a sex, either left empty) and it sorts like the rest; several ticked pictures take one mark together. **Refresh** reads the folder again.
 
+The pool is also down the right of the **Propose** tab, which is the way to use it when working creature by creature: what was made for the one in hand comes first, and **More...** opens the whole pool to pick from.
+
 ## Problems
 
 Three sections: what is unanswered, what you have decloned, and **Settled** - what you fixed and what you did, with everything you ignored kept under it and able to come back.
