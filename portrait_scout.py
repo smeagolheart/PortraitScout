@@ -12155,29 +12155,22 @@ def run_gui() -> None:
             pool_chooser(dlg, ("" if generic else str(r.get("race") or ""), "" if generic else str(r.get("sex") or "")),
                          lambda q: take_image(str(q), came_from=str(q)), gstat.set)
 
-        def sel_menu() -> None:
-            """Two ways in: a file of your own, or one of the spares already made."""
-            m = tk.Menu(dlg, tearoff=0)
-            m.add_command(label="From a file...", command=pick_image)
-            m.add_command(label="From the pool...", command=pick_spare)
-            try:
-                m.tk_popup(sel_btn.winfo_rootx(), sel_btn.winfo_rooty() + sel_btn.winfo_height())
-            finally:
-                m.grab_release()
+        #   Straight to a file. It used to drop a menu of two, the second of which was the pool - and the
+        #   pool is already on this page, down the right, with More... opening the same window
         ttk.Label(bar, text="or").pack(side="left", padx=(8, 8))
         sel_btn = tk.Button(bar, text="Select image...", bg="#2f6fb5", fg="white", activebackground="#27598f",
                             activeforeground="white", font=("TkDefaultFont", 9, "bold"), padx=12, relief="raised",
-                            disabledforeground="#e8e8e8", command=sel_menu)
+                            disabledforeground="#e8e8e8", command=pick_image)
         sel_btn.pack(side="left")
-        tooltip(sel_btn, "A picture of your own, or one of the spare ones already made.")
         gen_only.extend([dlab, dent, dbtn])
         fb_ = ttk.Button(bar, textvariable=fold_lbl, command=lambda: fold_gen(not st.get("gen_folded")))
         fb_.pack(side="left", padx=(12, 0))
         tooltip(fb_, "Fold away the description, the background and the generator notice, for when you are only "
                      "choosing pictures from files.")
         fold_gen()
-        tooltip(sel_btn, "Use a picture you already have instead of generating one. It joins the candidates below, "
-                         "so the crop box works on it the same way.")
+        tooltip(sel_btn, "A picture of your own, from a file, instead of generating one. It joins the candidates "
+                         "below, so the crop box works on it the same way. The spares already made are down the "
+                         "right, under Pool.")
         #   What this creature stands at, said where "Proposed portrait: ..." is said after Use this. Coming
         #   back to a creature put the opening hint there instead, and a window that says nothing about a
         #   proposal reads as one that has none - the name is up in the header and the card is framed green,
