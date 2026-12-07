@@ -11599,6 +11599,19 @@ def run_gui() -> None:
 
         def use(path: str) -> None:
             # the proposal is a game-ready .bmp (cropped and shrunk); the full-size picture stays next to it
+            if not os.path.isfile(path):
+                #   Gone since the card was drawn - discarded, or swept up with the picture it was touched up
+                #   from. Say so once and leave what this creature wears alone: cutting from a picture that is
+                #   not there used to give two warnings and then a proposal pointing at nothing.
+                messagebox.showwarning("Portrait Scout", f"{Path(path).name} is not on the disk any more, so it "
+                                       "cannot be proposed.\n\nIt was discarded, or went with the picture it "
+                                       "was touched up from. What this creature wears is unchanged.",
+                                       parent=dlg)
+                for c_ in [c_ for c_ in cells if os.path.normcase(c_["path"]) == os.path.normcase(path)]:
+                    c_["cell"].destroy()
+                    cells.remove(c_)
+                relayout()
+                return
             size = gs.get("portrait_bmp", {}) or {}
             try:
                 bw, bh = max(16, min(1024, int(w_var.get()))), max(16, min(1536, int(h_var.get())))
