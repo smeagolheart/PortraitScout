@@ -10697,6 +10697,19 @@ def run_gui() -> None:
             nm_lab.bind("<Button-1>", lambda e, n=r["name"]: copy_text(n))
             tooltip(nm_lab, "Click to copy the name.")
             ttk.Button(head_, text="Unselect", width=9, command=lambda: generate_dialog()).pack(side="left", padx=(8, 0))
+            ig0_ = key in skip                                       # an embassy, a sign, a trap: it speaks but
+
+            def ignore_here() -> None:                               # has no face. Say so without going back first
+                set_skipped(r, not ig0_)
+                if not ig0_:                                         # ignored: there is nothing more to do here
+                    view_var.set(back_to)
+                    show_view()
+            ig_b = ttk.Button(head_, text="Stop ignoring" if ig0_ else "Ignore",
+                              width=13 if ig0_ else 8, command=ignore_here)
+            ig_b.pack(side="left", padx=(4, 0))
+            tooltip(ig_b, "Listed again, and off the Problems tab." if ig0_ else
+                          "This one wants no portrait. It drops out of the lists and the export, and sits under "
+                          "Settled on the Problems tab if you change your mind.")
         ttk.Label(head_, foreground="#666",
                   text=("no creature: type what you want below - nothing is proposed for a creature" if generic else
                         "  ".join(x for x in (r["race"], shown_sex(r["sex"]), r["anim"]) if x) or "(no creature details)")
