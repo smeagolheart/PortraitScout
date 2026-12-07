@@ -9563,6 +9563,14 @@ def run_gui() -> None:
 
     DONE_BG = "#c7e3cb"                                              # a card that has been answered
 
+    def name_link(lab: object, r: dict) -> None:
+        """A creature's name on the Problems tab, doing what a blue underlined word with a hand cursor
+        says it will: opening what it says. Judging whether two creatures should share a face means
+        reading their lines, and the tab had no way to."""
+        lab.bind("<Button-1>", lambda e: show_lines(r))              # type: ignore[attr-defined]
+        for ev_ in ("<Button-3>", "<Button-2>"):                     # the copy it used to do, out of the way
+            lab.bind(ev_, lambda e, t=str(r.get("name") or ""): copy_text(t))   # type: ignore[attr-defined]
+
     def tint(w: object, bg: str) -> None:
         """A card and everything drawn on it in one color. The ttk buttons and the number box keep their own
         look - they are drawn by the theme, not filled by us - which is why the tint shows around them."""
@@ -9633,9 +9641,9 @@ def run_gui() -> None:
                 nl_ = tk.Label(row_, text=short_nm, width=NW, anchor="w", bg=CARD, fg="#1a5fb4",
                                cursor="hand2", font=("TkDefaultFont", 11, "bold underline"))
                 nl_.pack(side="left")
-                nl_.bind("<Button-1>", lambda e, t=nm3_: copy_text(t))
-                if short_nm != nm3_:
-                    tooltip(nl_, nm3_)
+                name_link(nl_, r_)
+                tooltip(nl_, (nm3_ + "\n\n" if short_nm != nm3_ else "")
+                        + "Read what it says. Right-click to copy its name.")
                 n_v = tk.StringVar(value=str(clones_wanted(r_)))
                 most_n = max(0, len(sp_) - 1)                        # every place but the first
                 all_b = ttk.Button(row_, text="All", width=6)
@@ -9893,15 +9901,20 @@ def run_gui() -> None:
                     else:
                         lb_ = tk.Label(col, text="(picture missing)", bg=CARD, fg="#b5452f", width=20, height=8)
                     lb_.pack()
-                    look_ = look_for({rowkey(o): o for o in all_rows()}.get(_k, {}), cre) if not same_.get(cre) else ()
+                    who_row = {rowkey(o): o for o in all_rows()}.get(_k, {})   # the creature this column is
+                    look_ = look_for(who_row, cre) if not same_.get(cre) else ()
                     if look_ and any(look_):
                         tk.Label(col, text=" ".join(x for x in look_ if x)[:40], bg=CARD, fg="#666",
                                  wraplength=170).pack(fill="x")
                     nl_ = tk.Label(col, text=f"{letter}.  {nm_}", bg=CARD, cursor="hand2",
                                    fg="#1a5fb4", font=("TkDefaultFont", 9, "underline"), wraplength=170)
                     nl_.pack(fill="x")
-                    nl_.bind("<Button-1>", lambda e, t=nm_: copy_text(t))
-                    tooltip(nl_, "Click to copy this creature's name, to find it in Gallery or Propose.")
+                    if who_row:
+                        name_link(nl_, who_row)
+                        tooltip(nl_, "Read what this one says. Right-click to copy its name.")
+                    else:
+                        nl_.bind("<Button-1>", lambda e, t=nm_: copy_text(t))
+                        tooltip(nl_, "Click to copy this creature's name, to find it in Gallery or Propose.")
                     use = ttk.Button(col, text=f"Use {letter} for both" if len(who) == 2 else f"Use {letter} for all",
                                      command=lambda c=cre, q=path_: (settle_clash(c, q), redraw()))
                     use.pack(fill="x", pady=(3, 0))
@@ -9957,7 +9970,7 @@ def run_gui() -> None:
                 nl_ = tk.Label(row_, text=nm2_, bg=CARD, fg="#1a5fb4", cursor="hand2",
                                font=("TkDefaultFont", 11, "bold underline"))
                 nl_.pack(side="left")
-                nl_.bind("<Button-1>", lambda e, t=nm2_: copy_text(t))
+                name_link(nl_, r_)
                 n_ = len(r_.get("parts") or [])
                 tk.Label(row_, text=f"  - one picture for {n_} creatures that are not alike",
                          bg=CARD, fg="#8a6d00").pack(side="left")
