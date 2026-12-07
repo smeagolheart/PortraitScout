@@ -5271,6 +5271,30 @@ def run_gui() -> None:
         dir_var.trace_add("write", lambda *_a: count())
         count()
 
+    def pool_refresh() -> None:
+        """Read the folder again and say what changed: pictures added or gone, and marks left behind.
+
+        A mark is kept against the picture's path, so deleting or moving one leaves an entry pointing nowhere.
+        Harmless - nothing matches it - but they gather, and this is where they go. A picture used by a
+        proposal is not spare and so not in the pool, but it is still on the disk, so its mark stays."""
+        was = {str(q) for q in (state.get("pool_files") or [])}
+        tags = st.get("pool_tags") or {}
+        dead = [k for k in tags if not os.path.isfile(k)]
+        for k in dead:
+            tags.pop(k, None)
+        if dead:
+            save_settings(st)
+        pool_again()
+        now = {str(q) for q in (state.get("pool_files") or [])}
+        bits = [f"{len(now):,} picture(s)"]
+        if now - was:
+            bits.append(f"{len(now - was):,} new")
+        if was - now:
+            bits.append(f"{len(was - now):,} gone")
+        if dead:
+            bits.append(f"{len(dead):,} dead mark(s) cleared")
+        status.set("Pool: " + ", ".join(bits) + ".")
+
     def pool_again() -> None:
         """Read the folder again: something was proposed, deleted or generated."""
         state["pool_files"] = None
@@ -5801,6 +5825,10 @@ def run_gui() -> None:
         _b.bind("<<ComboboxSelected>>", lambda e: (state.__setitem__("pool_page", 0), build_pool()))
         tooltip(_b, "What the picture is of, taken from the creature it was made for. Pictures made for a mod "
                     "that is not the one analyzed are not narrowed by these.")
+    rf_btn = ttk.Button(pool_bar, text="Refresh", width=8, command=lambda: pool_refresh())
+    rf_btn.pack(side="left", padx=(0, 6))
+    tooltip(rf_btn, "Read the folder again: pictures added or deleted outside Portrait Scout, and marks left "
+                    "on pictures that are gone.")
     im_btn = ttk.Button(pool_bar, text="Import...", command=lambda: pool_import())
     im_btn.pack(side="left", padx=(0, 6))
     tooltip(im_btn, "Copy pictures made anywhere else into the pool, where \"Use for...\" can hand them out. "
