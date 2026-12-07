@@ -3052,6 +3052,16 @@ def _pool_rank(q: Path) -> Tuple[int, float]:
     return (1 if q.stem.endswith(("_touch", "_skin", "_ghost")) else 0, when)
 
 
+def pool_matches(got: Tuple[str, str], mine: Tuple[str, str], race: bool, sex: bool) -> bool:
+    """Whether a pool picture of (race, sex) passes the Only boxes for a creature of (race, sex).
+
+    The two ask separately. As one box it was all or nothing: a woman the game files as a male yuanti left no
+    way to keep the yuanti and drop the male, short of unticking and loading every picture made for anybody."""
+    if not (got[0] or got[1]):                                       # nobody knows who is in it
+        return False
+    return (not race or got[0] == mine[0]) and (not sex or got[1] == mine[1])
+
+
 def pictures_under(folder: str, deep: bool = True) -> List[str]:
     """Every picture in a folder, for importing into the pool. A mod's backup folders hold the pictures it
     replaced, which are not somebody's new work and would be imported in their thousands."""
@@ -5062,6 +5072,20 @@ def run_gui() -> None:
             hold[mine] = out_ | {os.path.normcase(os.path.normpath(x_)) for x_ in out_}
         return hold[mine]
 
+    def tag_key(q: object) -> str:
+        """How a picture is named in the tag store."""
+        return os.path.normcase(os.path.normpath(str(q)))
+
+    def pic_who(q: object) -> Tuple[str, str]:
+        """What is in a picture: marked by hand if it has been, else taken from the creature it was made for.
+
+        A picture made elsewhere and imported was made for nobody, so nothing can be told from its name. Marking
+        it demonic male puts it where the race and sex pickers can find it, same as a generated one."""
+        got = (st.get("pool_tags") or {}).get(tag_key(q))
+        if isinstance(got, (list, tuple)) and len(got) == 2:
+            return (str(got[0] or ""), str(got[1] or ""))
+        return pool_who().get(made_from(Path(str(q)).name), ("", ""))
+
     def pool_who() -> Dict[str, Tuple[str, str]]:
         """Creature file -> (race, sex), from the analysis on screen. A picture made for a creature shows
         that creature, so this is what is in it."""
@@ -5122,7 +5146,7 @@ def run_gui() -> None:
         who = pool_who()
         for pick, at in ((pool_race.get(), 0), (pool_sex.get(), 1)):
             if pick and pick != "any":
-                out = [q for q in out if who.get(made_from(q.name), ("", ""))[at] == pick]
+                out = [q for q in out if pic_who(q)[at] == pick]
         if pool_hidewait.get():
             wait_ = pool_waiting()
             out = [q for q in out if os.path.normcase(str(q)) not in wait_]
@@ -5145,7 +5169,7 @@ def run_gui() -> None:
     def pool_choices() -> None:
         """Fill the two pickers with the races and sexes actually in the pool."""
         who = pool_who()
-        got = [who.get(made_from(q.name), ("", "")) for q in (state.get("pool_files") or [])]
+        got = [pic_who(q) for q in (state.get("pool_files") or [])]
         for box, at in ((race_box, 0), (sex_box, 1)):
             vals = ["any"] + sorted({x[at] for x in got if x[at]})
             box.config(values=vals)
@@ -5356,6 +5380,57 @@ def run_gui() -> None:
         touch_up_window(root, str(q), pg=pg_, gs=gs_, r={"name": made_for(q.name)}, desc="",
                         say=status.set, on_done=took, touch_memory=TOUCH_MEMORY, generic=True)
 
+    def pool_mark(qs: List[Path]) -> None:
+        """Say what is in these pictures, for ones whose name cannot say it.
+
+        A picture made here is named after the creature it was made for, and the race and sex come from the
+        analysis. One painted elsewhere and imported was made for nobody. Marked, it sorts and narrows like
+        any other, so a library of somebody else's work can be dealt out by race and sex."""
+        if not qs:
+            return
+        w = tk.Toplevel(root)
+        esc_closes(w)
+        w.title("Mark as" if len(qs) == 1 else f"Mark {len(qs):,} pictures as")
+        w.transient(root)
+        box = ttk.Frame(w, padding=12)
+        box.pack(fill="both", expand=True)
+        now_ = pic_who(qs[0]) if len(qs) == 1 else ("", "")
+        races = sorted({x for o in (all_rows() if state["res"] else []) for x in [str(o.get("race") or "")] if x}
+                       | {x[0] for x in pool_who().values() if x[0]} | ({now_[0]} if now_[0] else set()))
+        race_v = tk.StringVar(value=now_[0])
+        sex_v = tk.StringVar(value=now_[1])
+        ttk.Label(box, text="Race:").grid(row=0, column=0, sticky="e", padx=(0, 6), pady=2)
+        rb_ = ttk.Combobox(box, textvariable=race_v, values=races, width=22)
+        rb_.grid(row=0, column=1, sticky="w", pady=2)
+        tooltip(rb_, "Type one of your own if it is not listed.")
+        ttk.Label(box, text="Sex:").grid(row=1, column=0, sticky="e", padx=(0, 6), pady=2)
+        ttk.Combobox(box, textvariable=sex_v, values=["", "male", "female"], state="readonly", width=22
+                     ).grid(row=1, column=1, sticky="w", pady=2)
+        ttk.Label(box, foreground="#555", wraplength=330, justify="left",
+                  text="Leave a box empty to say nothing about it. The pickers and the Only boxes then pass "
+                       "it by.").grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
+        def put(race_: str, sex_: str) -> None:
+            tags = st.setdefault("pool_tags", {})
+            for q_ in qs:
+                if race_ or sex_:
+                    tags[tag_key(q_)] = [race_, sex_]
+                else:
+                    tags.pop(tag_key(q_), None)
+            save_settings(st)
+            w.destroy()
+            state["pool_files"] = None                               # the pickers are built from what is marked
+            build_pool()
+            status.set(f"Marked {len(qs):,} picture(s)." if (race_ or sex_) else
+                       f"Cleared the mark on {len(qs):,} picture(s).")
+        brow = ttk.Frame(box)
+        brow.grid(row=3, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(brow, text="Clear", command=lambda: put("", "")).pack(side="left", padx=(0, 6))
+        ttk.Button(brow, text="Mark", command=lambda: put(race_v.get().strip(), sex_v.get().strip())
+                   ).pack(side="left")
+        ttk.Button(brow, text="Cancel", command=w.destroy).pack(side="left", padx=(6, 0))
+        rb_.focus_set()
+
     def pool_menu(event: object, q: Path) -> None:
         """The right-click menu of a spare picture."""
         menu = tk.Menu(root, tearoff=0)
@@ -5365,6 +5440,9 @@ def run_gui() -> None:
         if len(ticked) > 1 and str(q) in pool_sel:
             menu.add_command(label=f"Use the {len(ticked):,} ticked for...", command=lambda: pool_give())
         menu.add_separator()
+        mk_ = f"Mark the {len(ticked):,} ticked as..." if (len(ticked) > 1 and str(q) in pool_sel) else "Mark as..."
+        menu.add_command(label=mk_, command=lambda: pool_mark(ticked if (len(ticked) > 1 and str(q) in pool_sel)
+                                                             else [q]))
         menu.add_command(label="Touch up...", command=lambda: pool_touch(q))
         menu.add_command(label="Save a copy as...", command=lambda: save_image(root, q.name, None, str(q)))
         menu.add_command(label="Open the folder", command=lambda: open_path(str(q.parent)))
@@ -6373,7 +6451,12 @@ def run_gui() -> None:
             say("There are no spare pictures yet. Generate some, and the ones you do not use land here.")
             return
         who = pool_who()
-        fit = lambda q: who.get(made_from(q.name), ("", "")) == mine  # noqa: E731
+        #   Race and sex ask separately. As one box it was all or nothing: a woman the game files as a male
+        #   yuanti left no way to keep the yuanti and drop the male, short of unticking and loading every
+        #   picture made for anybody - thousands of them, and slow with it.
+        def fit_(q: Path, race_: bool, sex_: bool) -> bool:
+            return pool_matches(pic_who(q), mine, race_, sex_)
+        fit = lambda q: fit_(q, True, True)                           # noqa: E731 - both, for the first look
         w = tk.Toplevel(parent)
         w.title("Pick from the pool")
         w.transient(parent)
@@ -6390,11 +6473,18 @@ def run_gui() -> None:
         db_.pack(side="right", padx=(10, 0))
         tooltip(db_, "Delete the picture from the pool once it is used. It leaves the pool either way - "
                      "this throws the file away as well, so the proposal cannot be undone back to it.")
-        cb_ = ttk.Checkbutton(top_, text=f"Only {' '.join(x for x in mine if x) or 'these'}", variable=only)
-        if not generic:
+        only_sex = tk.BooleanVar(value=bool(only.get() and mine[1]))
+        sb2_ = ttk.Checkbutton(top_, text=f"Only {mine[1]}" if mine[1] else "Only this sex", variable=only_sex)
+        if not generic and mine[1]:
+            sb2_.pack(side="right", padx=(8, 0))
+            tooltip(sb2_, "Only pictures made for a creature of this sex. Untick it when the game has the sex "
+                          "wrong, and keep the race.")
+        cb_ = ttk.Checkbutton(top_, text=f"Only {mine[0]}" if mine[0] else "Only this race", variable=only)
+        if not generic and mine[0]:
             cb_.pack(side="right")
-            tooltip(cb_, "Show only the pictures made for a creature of the same race and sex, which is "
-                         "who is in them.")
+            tooltip(cb_, "Only pictures made for a creature of this race, which is who is in them.")
+        elif not generic:                                            # a race nobody named: the sex box alone
+            only.set(False)
         kinfit = lambda q: made_from(q.name) in kin                  # noqa: E731
         bunch = tk.BooleanVar(value=bool(kin) and any(kinfit(q) for q in spare))
         find_ = tk.StringVar()
@@ -6493,8 +6583,8 @@ def run_gui() -> None:
 
         def all_spare() -> List[Path]:
             out_ = [q for q in spare if kinfit(q)] if (kin and bunch.get()) else list(spare)
-            if only.get() and not (kin and bunch.get()):             # the bunch is the narrower of the two
-                out_ = [q for q in out_ if fit(q)]
+            if (only.get() or only_sex.get()) and not (kin and bunch.get()):   # the bunch is the narrower
+                out_ = [q for q in out_ if fit_(q, only.get(), only_sex.get())]
             look_ = find_.get().strip().casefold()
             if look_:
                 out_ = [q for q in out_ if look_ in q.name.casefold() or look_ in made_for(q.name).casefold()
@@ -6647,6 +6737,7 @@ def run_gui() -> None:
             w.bind(f"<{ks_}>", key)
         cb_.config(command=fill)
         kb_.config(command=fill)
+        sb2_.config(command=fill)
         find_e.bind("<KeyRelease>", lambda e: fill())
         wheel_over(cv, cv)
         wheel_over(w, cv)
@@ -13016,7 +13107,7 @@ def run_gui() -> None:
                 state["pool_files"] = spare_pictures(pool_folder(), pool_used())
             taken_ = set((st.get("pool_from") or {}).values())       # type: ignore[union-attr]
             who = pool_who()
-            lot = [q for q in (state.get("pool_files") or []) if who.get(made_from(q.name), ("", "")) == mine   # type: ignore[union-attr]
+            lot = [q for q in (state.get("pool_files") or []) if pic_who(q) == mine   # type: ignore[union-attr]
                    and os.path.normcase(os.path.normpath(str(q))) not in taken_]
             if not lot:
                 return

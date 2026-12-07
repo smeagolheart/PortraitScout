@@ -587,3 +587,29 @@ class PicturesCanBeImportedToThePool(unittest.TestCase):
 
     def test_a_folder_that_is_not_there_is_no_trouble(self):
         self.assertEqual(ps.pictures_under(str(self.d / "nope")), [])
+
+
+class ThePoolAsksRaceAndSexSeparately(unittest.TestCase):
+    """One box comparing both at once was all or nothing: a woman the game files as a male yuanti left no way
+    to keep the yuanti and drop the male, short of loading every picture made for anybody."""
+
+    MINE = ("yuan-ti", "male")
+
+    def test_both_ticked_wants_both(self):
+        self.assertTrue(ps.pool_matches(("yuan-ti", "male"), self.MINE, True, True))
+        self.assertFalse(ps.pool_matches(("yuan-ti", "female"), self.MINE, True, True))
+
+    def test_the_race_alone_lets_the_women_through(self):
+        self.assertTrue(ps.pool_matches(("yuan-ti", "female"), self.MINE, True, False))
+        self.assertFalse(ps.pool_matches(("human", "female"), self.MINE, True, False))
+
+    def test_the_sex_alone_lets_other_races_through(self):
+        self.assertTrue(ps.pool_matches(("human", "male"), self.MINE, False, True))
+        self.assertFalse(ps.pool_matches(("human", "female"), self.MINE, False, True))
+
+    def test_neither_takes_anything_known(self):
+        self.assertTrue(ps.pool_matches(("goblin", "female"), self.MINE, False, False))
+
+    def test_a_picture_nobody_knows_is_left_out_of_a_narrowing(self):
+        self.assertFalse(ps.pool_matches(("", ""), self.MINE, True, False))
+        self.assertFalse(ps.pool_matches(("", ""), self.MINE, False, False))
