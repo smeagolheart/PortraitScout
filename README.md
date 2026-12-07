@@ -23,7 +23,7 @@ It only **reads** your game folder. Nothing there is installed, changed or delet
 - **For generating portraits** (optional - everything else works without), any one of:
   - **Forge Neo with FLUX.2 Klein** (recommended): an NVIDIA card with **16 GB of video memory** (an RTX 5080 works), **16 GB of RAM** (32 GB loads the model faster) and about **30 GB of free disk**.
   - **The older Forge with FLUX.1** (nf4): about **8 GB of video memory** and **15 GB of disk**.
-  - **Less video memory, or none:** pick **Video memory** in Setup's Defaults - *Low* (8-12 GB) or *Very low* (about 6 GB) loads the model in parts, slower; *No graphics card* runs it on the processor, very slow and wanting plenty of RAM.
+  - **Less video memory, or none:** pick **Video memory** in Setup's Defaults - it lists what your card has: *8-12 GB card* or *6 GB card* loads the model in parts, slower; *No graphics card* runs it on the processor, very slow and wanting plenty of RAM.
   - **Your own generator:** anything with the Automatic1111 / Forge API - one you already run, or on another machine - with any model. See [Using your own generator](generator/README.md#using-your-own-generator).
   Setup walks you through Forge Neo or Forge.
 

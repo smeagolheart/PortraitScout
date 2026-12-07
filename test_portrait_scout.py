@@ -525,3 +525,27 @@ class TheExportOnlyReportsWhatItLost(unittest.TestCase):
                                {"name": "Pair", "cres": ["63GRDMN", "63GRDFN"], "image": "A", "areas": ""}])
         self.assertEqual(len(got["skipped"]), 1)
         self.assertIn("63GRDFN.CRE got none", got["skipped"][0])
+
+
+class TheVideoMemoryListSaysGigabytes(unittest.TestCase):
+    """Nobody knows whether their card is "Low"; everybody knows how many gigabytes it has. The list shows
+    that, the settings file keeps the old names so the engine switches are unchanged."""
+
+    def test_every_choice_has_a_label(self):
+        for c in pg.VRAM_CHOICES:
+            self.assertIn(c, pg.VRAM_LABELS, c)
+
+    def test_a_label_goes_back_to_its_choice(self):
+        for c in pg.VRAM_CHOICES:
+            self.assertEqual(pg.vram_choice(pg.vram_label(c)), c)
+
+    def test_an_eight_gigabyte_card_can_find_itself(self):
+        self.assertEqual(pg.vram_choice("8-12 GB card"), "Low")
+
+    def test_an_unknown_value_is_left_alone(self):
+        self.assertEqual(pg.vram_label("Whatever"), "Whatever")
+        self.assertEqual(pg.vram_choice("Whatever"), "Whatever")
+
+    def test_the_engine_switch_still_reads_the_stored_name(self):
+        self.assertEqual(pg.vram_args(pg.vram_choice("8-12 GB card"), "engine-neo"),
+                         pg.vram_args("Low", "engine-neo"))

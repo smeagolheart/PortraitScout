@@ -8336,19 +8336,22 @@ def run_gui() -> None:
                     save_settings(st)
                     status.set(f"Default style: {sv_.get()}.")
                 scb_.bind("<<ComboboxSelected>>", set_style)
-            vv_ = tk.StringVar(value=str((gsd_.get("engine") or {}).get("vram") or "Normal"))
+            lab_ = getattr(pgd_, "vram_label", lambda s: s)          # the list says gigabytes, the file keeps
+            pick_ = getattr(pgd_, "vram_choice", lambda s: s)        # Normal, Low, Very low
+            vv_ = tk.StringVar(value=lab_(str((gsd_.get("engine") or {}).get("vram") or "Normal")))
             r_ += 1
             tk.Label(dbox, text="Video memory:", bg=BG).grid(row=r_, column=0, sticky="e", padx=(8, 4), pady=2)
-            vcb_ = ttk.Combobox(dbox, textvariable=vv_, values=list(getattr(pgd_, "VRAM_CHOICES", ("Normal",))),
-                                state="readonly", width=16)
+            vcb_ = ttk.Combobox(dbox, textvariable=vv_, state="readonly", width=16,
+                                values=[lab_(c) for c in getattr(pgd_, "VRAM_CHOICES", ("Normal",))])
             vcb_.grid(row=r_, column=1, columnspan=2, sticky="w", pady=2)
-            tooltip(vcb_, "Normal: 16 GB or more (Forge loads a model in parts by itself if it must). Low: 8-12 GB, "
-                          "slower. Very low: about 6 GB, slower still. No graphics card: the processor does it "
-                          "all - very slow, and wants plenty of RAM. Used from the engine's next start.")
+            tooltip(vcb_, "How much memory your graphics card has. A smaller card loads the model in parts: it "
+                          "still paints, slower. No graphics card leaves it to the processor - very slow, and "
+                          "wants plenty of RAM. Used from the engine's next start.")
 
             def set_vram(_e: object = None) -> None:
                 try:
-                    pgd_.save_patch(pgd_.load_settings(), {"engine": {"vram": vv_.get()}})   # type: ignore[union-attr]
+                    pgd_.save_patch(pgd_.load_settings(),            # type: ignore[union-attr]
+                                    {"engine": {"vram": pick_(vv_.get())}})
                 except Exception as e_:  # noqa: BLE001
                     messagebox.showwarning("Portrait Scout", str(e_), parent=box)
                     return

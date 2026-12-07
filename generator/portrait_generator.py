@@ -2030,6 +2030,23 @@ def fit_init(data: bytes, width: int, height: int) -> bytes:
 
 
 VRAM_CHOICES = ("Normal", "Low", "Very low", "No graphics card")
+#   What the list says. Nobody knows whether their card is "Low"; everybody knows how many gigabytes it has,
+#   since that is what the shop and the card's own box say. The settings file keeps the names above.
+VRAM_LABELS = {"Normal": "16 GB or more", "Low": "8-12 GB card", "Very low": "6 GB card",
+               "No graphics card": "No graphics card"}
+
+
+def vram_label(choice: str) -> str:
+    """What to show for a stored Video memory choice."""
+    return VRAM_LABELS.get(str(choice or "Normal"), str(choice or "Normal"))
+
+
+def vram_choice(label: str) -> str:
+    """The stored Video memory choice behind a shown label."""
+    for k, v in VRAM_LABELS.items():
+        if v == label:
+            return k
+    return str(label or "Normal")
 
 
 def vram_args(choice: str, start: str = "") -> str:
