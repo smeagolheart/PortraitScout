@@ -1665,6 +1665,44 @@ def bank_spread(settings: dict) -> float:
         return 2.0
 
 
+def bank_swap(data: bytes, body: bytes, scale: float = 1.0) -> bytes:
+    """A bank face's head set straight onto a finished picture, and nothing else touched.
+
+    For restyling a portrait into a new man. bank_fill is the wrong tool there: it is built for a bank photo with
+    nothing around it, so it shrinks the face and paints its own shoulders and backdrop over everything outside,
+    reading the picture underneath only as light and dark. Over a finished portrait that gave a head at two
+    thirds size with the old jaw and beard surviving below it as folds, which the painting finished as a second
+    chin under the neck. Here the head goes over the head, at the head's own size, on a soft oval: the hood, the
+    shoulders, the clothes, the light and the background all stay as they were painted."""
+    try:
+        import io
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        im = Image.open(io.BytesIO(body)).convert("RGB")
+        face = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:  # noqa: BLE001 - no Pillow, a picture it cannot read
+        return body
+    w, h = im.size
+    if face.size != (w, h):                                          # the bank's geometry is in fractions of the
+        face = face.resize((w, h), Image.LANCZOS)                     # frame, so a resize keeps the eyes in place
+    s_ = w * max(0.6, min(1.3, float(scale or 1.0)))
+    cx, eye_y = w / 2.0, 0.335 * h                                   # where the bank puts the eyes
+    head = Image.new("L", (w, h), 0)
+    #   A shade wider and lower than the face_only oval: it has to cover the head already in the picture, beard
+    #   and jaw included, or what is left of the old one reads as a chin below the new one
+    ImageDraw.Draw(head).ellipse((cx - 0.46 * s_, eye_y - 0.68 * s_, cx + 0.46 * s_, eye_y + 0.58 * s_), fill=255)
+    head = head.filter(ImageFilter.GaussianBlur(max(6, int(0.10 * s_))))
+    top = int(0.06 * h)                                              # the oval's crown runs past the top of the
+    if top > 1:                                                      # frame, and the photo's own dark edge came
+        ramp = Image.linear_gradient("L").resize((w, top), Image.BILINEAR)   # in above the hair as a black band.
+        band = Image.new("L", (w, h), 255)                           # Fade the top of it out: whatever is at the
+        band.paste(ramp, (0, 0))                                     # very edge stays the picture's own
+        head = ImageChops.multiply(head, band)
+    out = Image.composite(face, im, head)
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def bank_fill(data: bytes, body: Optional[bytes] = None, scale: float = 1.0, beard: bool = False,
               bald: bool = False, wide: float = 1.0, bare: bool = False, nose: float = 1.0,
               ears: bool = False, blur: float = 0.0, chin: bool = False, spread: float = 2.0,

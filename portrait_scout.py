@@ -11915,15 +11915,12 @@ def run_gui() -> None:
                 face_p = pg.bank_pick(gs, race_v.get(), desc_var.get())   # type: ignore[attr-defined]
                 if not face_p:
                     return None
-                mon_ = pg.bank_monster(gs, desc_var.get(), race_v.get())   # type: ignore[attr-defined]
-                #   Smaller than an ordinary bank start. The painted bodies in faces/_bodies are drawn for a
-                #   face to fill, where a portrait already has a head of its own: at the bank's own scale the
-                #   photograph covered the hood and most of the shoulders, and there was nothing of the
-                #   picture left to keep. Smaller, it lands where the head was and the clothes come through.
-                sc_ = max(0.4, min(0.7, pg.bank_scale(gs, desc_var.get()) * 0.7))   # type: ignore[attr-defined]
-                return pg.bank_fill(Path(str(face_p)).read_bytes(), body,   # type: ignore[attr-defined]
-                                    sc_, blur=float(mon_[2]) if mon_ else 0.0,
-                                    spread=bank_spread(pg, gs), face_only=False)
+                #   A head swap, not a bank fill. bank_fill paints its own shoulders and backdrop over
+                #   everything outside the face and reads the picture under it as light and dark only: it
+                #   gave a head at two thirds size with the old jaw surviving below it as a second chin.
+                #   bank_swap puts the head over the head at the head's own size and leaves the rest alone.
+                sc_ = max(0.75, min(1.15, pg.bank_scale(gs, desc_var.get())))   # type: ignore[attr-defined]
+                return pg.bank_swap(Path(str(face_p)).read_bytes(), body, sc_)   # type: ignore[attr-defined]
             except Exception:  # noqa: BLE001 - no bank, no Pillow, a picture it cannot read
                 return None
 

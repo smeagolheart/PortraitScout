@@ -383,3 +383,42 @@ class PeopleAndMonstersWantOppositeStrengths(unittest.TestCase):
     def test_a_hulk_keeps_its_own(self):
         got = pg.bank_monster(self.s(0.62), "a small head sunk low between massive hunched shoulders", "ogre")
         self.assertAlmostEqual(got[0], 0.85)
+
+
+class ANewFaceKeepsTheBodyItIsSetOn(unittest.TestCase):
+    """Restyle with a new face swaps the head and leaves everything else as it was painted. The old route
+    through bank_fill shrank the face and painted its own shoulders and backdrop over the rest, which left a
+    small head and the picture's own jaw below it as a second chin."""
+
+    def pic(self, color):
+        from PIL import Image
+        import io
+        buf = io.BytesIO()
+        Image.new("RGB", (120, 180), color).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def read(self, data):
+        from PIL import Image
+        import io
+        return Image.open(io.BytesIO(data)).convert("RGB")
+
+    def test_the_head_comes_from_the_bank(self):
+        out = self.read(pg.bank_swap(self.pic((240, 10, 10)), self.pic((10, 10, 240))))
+        r, g, b = out.getpixel((60, int(0.335 * 180)))
+        self.assertGreater(r, 200)
+        self.assertLess(b, 60)
+
+    def test_the_corners_are_still_the_picture_it_was_set_on(self):
+        out = self.read(pg.bank_swap(self.pic((240, 10, 10)), self.pic((10, 10, 240))))
+        for at in ((2, 2), (117, 2), (2, 177), (117, 177)):
+            r, g, b = out.getpixel(at)
+            self.assertGreater(b, 200, at)
+
+    def test_the_chin_of_the_old_head_is_covered(self):
+        out = self.read(pg.bank_swap(self.pic((240, 10, 10)), self.pic((10, 10, 240))))
+        r, g, b = out.getpixel((60, int(0.335 * 180 + 0.45 * 120)))   # below the jaw of a painted head
+        self.assertGreater(r, 180)
+
+    def test_a_picture_it_cannot_read_comes_back_whole(self):
+        body = self.pic((10, 10, 240))
+        self.assertEqual(pg.bank_swap(b"not a picture", body), body)
