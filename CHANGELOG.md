@@ -1,6 +1,6 @@
 # Portrait Scout - what changed
 
-## 2.2 - 7 December 2026
+## 2.1 - 7 December 2026
 
 ### Changes
 
@@ -22,10 +22,6 @@
 - **The video memory list says gigabytes.** Nobody knows whether their card is "Low". Everybody knows how many gigabytes it has, because that is what the box says. It reads **16 GB or more**, **8-12 GB card**, **6 GB card**, **No graphics card** now, so somebody with an 8 GB card finds their own line without opening a tooltip to be told that Low means them.
 - **Analyze counts a placement once.** Reading the mod's own area files for placements double-counted every one of them, because all 115 of Icewind Dale II's `.are` files sit in `override` as well. And a mod folder is no longer required to analyze - the whole install can be listed without naming one.
 - **One engine job at a time.** A change asked for while a picture was painting used to queue behind it; now it is two pictures and a **Stop**.
-
-## 2.1 - 4 December 2026
-
-### Changes
 
 - **A creature named after something is not that thing.** A race in a creature's name sharpens what its file says - a creature called Drow whose file says ELF is a drow, a Dust Mephit filed as a mephit is a dust mephit - but it was reading organizations too, so the **Cult of the Dragon Necromancer**, a human mage, was described as "a great dragon, with the head of a dragon and nothing human about it", and **Reset** with every picker on Human put it straight back. What follows "of" is set aside now: it names a cult, an order or a place rather than a creature. Everything else is read as before - a Goblin Sorcerer is still a goblin, a Coldhearth Lich still a lich, a Half-Goblin on a dwarf's sprite still a goblin.
 - **Declone leaves you where you were.** Decloning a creature from page 2 sent the list back to page 1, so working through a long list meant paging out again after every one. It stays put now. Both views already hold the page to what the list has room for, so decloning or merging into a shorter list cannot strand it past the end.
