@@ -13219,10 +13219,16 @@ def run_gui() -> None:
         }
         auto_var = tk.BooleanVar(value=bool(eng_s.get("autostart", True)))
 
-        def field(row: int, col: int, label: str, key: str, width: int, tip: str = "") -> None:
+        asked: Dict[str, object] = {}                                # the boxes Test fills from the generator
+
+        def field(row: int, col: int, label: str, key: str, width: int, tip: str = "", lists: str = "") -> None:
             ttk.Label(sbody, text=label).grid(row=row, column=col, sticky="e", padx=(0, 4), pady=1)
-            e = ttk.Entry(sbody, textvariable=sv[key], width=width)
+            #   A box you can still type in, with a list once Test has asked the generator what it has
+            e = (ttk.Combobox(sbody, textvariable=sv[key], width=width - 2, values=[])
+                 if lists else ttk.Entry(sbody, textvariable=sv[key], width=width))
             e.grid(row=row, column=col + 1, sticky="w" if width < 40 else "ew", pady=1)
+            if lists:
+                asked[lists] = e
             if tip:
                 tooltip(e, tip)
         sbody.columnconfigure(1, weight=1)
@@ -13232,7 +13238,7 @@ def run_gui() -> None:
         field(1, 0, "Start command:", "start", 46, "Run from the Portrait Scout folder when nothing answers at the "
               "address above. {port} is taken from the address. Leave empty if you start the generator yourself.")
         field(2, 0, "Model (checkpoint):", "model", 46, "Sent as override_settings.sd_model_checkpoint - the name as "
-              "your generator lists it.")
+              "your generator lists it. Press Test and the list fills with the ones it has.", lists="models")
         srow2 = ttk.Frame(sbody)
         srow2.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
         def quick_steps(n: int) -> None:
@@ -13248,7 +13254,12 @@ def run_gui() -> None:
                              ("   Sampler:", "sampler", 14), ("   Scheduler:", "scheduler", 14),
                              ("   CFG:", "cfg", 4), ("   Distilled CFG:", "dcfg", 4)):
             ttk.Label(srow2, text=lbl).pack(side="left")
-            ttk.Entry(srow2, textvariable=sv[fkey], width=w).pack(side="left", padx=(4, 0))
+            if fkey in ("sampler", "scheduler"):                     # Test fills these from the generator
+                box_ = ttk.Combobox(srow2, textvariable=sv[fkey], width=w, values=[])
+                asked[fkey + "s"] = box_
+            else:
+                box_ = ttk.Entry(srow2, textvariable=sv[fkey], width=w)   # type: ignore[assignment]
+            box_.pack(side="left", padx=(4, 0))
             if fkey == "steps":                                      # the two worth switching between
                 STEPS = {"25 (quicker)": 25, "35 (more detail)": 35}
                 step_var = tk.StringVar(value=next((k for k, v in STEPS.items()
@@ -13293,6 +13304,55 @@ def run_gui() -> None:
             gstat.set("Saved in generator/settings.json." + (" Press Stop first if the old generator is still running "
                       "and you want it closed." if was != patch["engine"]["url"] else ""))
             engine_state()
+        def test_engine() -> None:
+            """Ask whatever is at the typed address what it is, and fill the lists from the answer.
+
+            Plugging in a generator of your own used to mean typing an address, a checkpoint name and a
+            sampler, pressing Generate and learning at the end of a picture which of the three was wrong."""
+            url_ = sv["url"].get().strip()
+            if not url_:
+                gstat.set("Put the generator's address in first.")
+                return
+            gstat.set(f"Asking {url_}...")
+            test_b.config(state="disabled")
+
+            def work() -> None:
+                try:
+                    eng_ = pg.Engine({"engine": {"url": url_, "autostart": False}})   # type: ignore[attr-defined]
+                    got = eng_.survey()
+                except Exception as e:  # noqa: BLE001 - anything at all may be at that address
+                    root.after(0, lambda e_=e: done(None, e_))
+                    return
+                root.after(0, lambda: done(got, None))
+
+            def done(got: Optional[dict], err: Optional[Exception]) -> None:
+                test_b.config(state="normal")
+                if got is None:
+                    gstat.set(f"Nothing answered at {url_} ({err.__class__.__name__ if err else 'no reply'}). "
+                              "Is it running, and started with its API on (--api)?")
+                    return
+                for key, box in asked.items():
+                    vals = [x for x in (got.get(key) or []) if x]
+                    try:
+                        box.config(values=vals)                      # type: ignore[attr-defined]
+                    except tk.TclError:
+                        pass
+                if got.get("model") and not sv["model"].get().strip():
+                    sv["model"].set(str(got["model"]))               # nothing chosen: take what it is using
+                bits = [f"{len(got.get(k) or []):,} {n}" for k, n in
+                        (("models", "model(s)"), ("samplers", "sampler(s)"), ("schedulers", "scheduler(s)"))
+                        if got.get(k)]
+                if not bits:
+                    gstat.set(f"Something answered at {url_}, but not like an Automatic1111 / Forge API.")
+                    return
+                gstat.set("It answered: " + ", ".join(bits)
+                          + (f". Painting with {got['model']} now." if got.get("model") else "")
+                          + "  The lists are filled - pick, then Save.")
+            threading.Thread(target=work, daemon=True).start()
+        test_b = ttk.Button(sbtn, text="Test", width=6, command=test_engine)
+        test_b.pack(side="left", padx=(0, 6))
+        tooltip(test_b, "Ask the generator at that address what it is, and fill the model, sampler and "
+                        "scheduler lists with what it has.")
         ttk.Button(sbtn, text="Save", command=save_engine).pack(side="left")
         ttk.Button(sbtn, text="Open settings.json", command=lambda: open_path(
             str(Path(__file__).resolve().parent / "generator" / "settings.json"))).pack(side="left", padx=6)

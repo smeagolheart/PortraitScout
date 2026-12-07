@@ -613,3 +613,46 @@ class ThePoolAsksRaceAndSexSeparately(unittest.TestCase):
     def test_a_picture_nobody_knows_is_left_out_of_a_narrowing(self):
         self.assertFalse(ps.pool_matches(("", ""), self.MINE, True, False))
         self.assertFalse(ps.pool_matches(("", ""), self.MINE, False, False))
+
+
+class TheGeneratorCanBeAskedWhatItIs(unittest.TestCase):
+    """Plugging in a generator of your own meant typing an address, a checkpoint name and a sampler, pressing
+    Generate and learning at the end of a picture which of the three was wrong. Test asks it instead."""
+
+    def engine(self, answers):
+        eng = pg.Engine({"engine": {"url": "http://127.0.0.1:1", "autostart": False}})
+
+        def fake(path, payload=None, timeout=10):
+            if path not in answers:
+                raise OSError("no such endpoint")
+            return answers[path]
+        eng._call = fake
+        return eng
+
+    def test_it_reads_the_lists_and_the_model_in_use(self):
+        got = self.engine({
+            "/sdapi/v1/samplers": [{"name": "Euler"}, {"name": "DPM++ 2M"}],
+            "/sdapi/v1/schedulers": [{"label": "Simple", "name": "simple"}],
+            "/sdapi/v1/sd-models": [{"title": "flux.safetensors [abc]", "model_name": "flux"}],
+            "/sdapi/v1/options": {"sd_model_checkpoint": "flux.safetensors [abc]"},
+        }).survey()
+        self.assertEqual(got["samplers"], ["Euler", "DPM++ 2M"])
+        self.assertEqual(got["schedulers"], ["Simple"])
+        self.assertEqual(got["models"], ["flux.safetensors [abc]"])
+        self.assertEqual(got["model"], "flux.safetensors [abc]")
+        self.assertEqual(got["errors"], [])
+
+    def test_one_endpoint_missing_does_not_sink_the_rest(self):
+        got = self.engine({"/sdapi/v1/samplers": [{"name": "Euler"}]}).survey()
+        self.assertEqual(got["samplers"], ["Euler"])
+        self.assertEqual(got["models"], [])
+        self.assertTrue(got["errors"])
+
+    def test_a_plain_list_of_names_is_read_too(self):
+        got = self.engine({"/sdapi/v1/samplers": ["Euler", "Heun"]}).survey()
+        self.assertEqual(got["samplers"], ["Euler", "Heun"])
+
+    def test_something_that_is_not_the_api_reads_as_empty(self):
+        got = self.engine({"/sdapi/v1/samplers": {"hello": 1}, "/sdapi/v1/options": "nope"}).survey()
+        self.assertEqual(got["samplers"], [])
+        self.assertEqual(got["model"], "")

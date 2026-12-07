@@ -2088,6 +2088,40 @@ class Engine:
         except (urllib.error.URLError, OSError, ValueError):
             return False
 
+    def survey(self) -> dict:
+        """What the generator at this address says about itself: its models, samplers, schedulers and the
+        model it is painting with now.
+
+        For plugging in a generator of your own. Typing a checkpoint name by hand means typing it exactly as
+        that generator lists it, and finding out it was wrong at the end of a picture; asking it is better than
+        guessing. Each answer is taken on its own, since an older or smaller one may not offer all of them."""
+        out: dict = {"models": [], "samplers": [], "schedulers": [], "model": "", "errors": []}
+
+        def names(path: str, keys: Tuple[str, ...]) -> List[str]:
+            got = self._call(path, timeout=8)
+            if not isinstance(got, list):
+                return []
+            found = []
+            for x in got:
+                if isinstance(x, dict):
+                    found += [str(x[k]) for k in keys if x.get(k)][:1]
+                elif x:
+                    found.append(str(x))
+            return found
+        for key, path, keys in (("samplers", "/sdapi/v1/samplers", ("name",)),
+                                ("schedulers", "/sdapi/v1/schedulers", ("label", "name")),
+                                ("models", "/sdapi/v1/sd-models", ("title", "model_name"))):
+            try:
+                out[key] = names(path, keys)
+            except Exception as e:  # noqa: BLE001 - one it does not offer must not sink the rest
+                out["errors"].append(f"{key}: {e.__class__.__name__}")
+        try:
+            opts = self._call("/sdapi/v1/options", timeout=8)
+            out["model"] = str((opts or {}).get("sd_model_checkpoint") or "") if isinstance(opts, dict) else ""
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"options: {e.__class__.__name__}")
+        return out
+
     def start(self) -> None:
         """Make sure the engine answers; start our own copy if allowed."""
         if self.alive():
