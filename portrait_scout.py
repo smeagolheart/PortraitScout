@@ -4751,6 +4751,10 @@ def run_gui() -> None:
 
     fbar = ttk.Frame(root, padding=(8, 0, 8, 0))                     # what is listed: the same for Gallery, Table
     fbar.pack(fill="x")                                              # and Proposals, so it sits above all three
+    #   The Proposals tab's own buttons, beside Filters - that line carried one menu and nothing else, while
+    #   the row below it had eleven buttons and ran off the edge of the window. What makes something goes
+    #   here; what saves and loads stays on the row below
+    expbar = ttk.Frame(fbar)
     content = ttk.Frame(root)
     content.pack(fill="both", expand=True, padx=8, pady=4)
     tab_table, tab_gal = ttk.Frame(content), ttk.Frame(content)
@@ -4910,16 +4914,17 @@ def run_gui() -> None:
     list_btn.pack(side="left", padx=(6, 0))
     tooltip(list_btn, "Save the list of creatures as shown in Gallery and Table, as text or as a spreadsheet "
                       "(.csv) - pick the type in the save window. Analyze also saves it as text next to the program.")
-    mod_btn = ttk.Button(ebar, text="Create mod...")
-    mod_btn.pack(side="left", padx=(6, 0))
-    prev_btn = ttk.Button(ebar, text="Preview page...")
+    mod_btn = ttk.Button(expbar, text="Create mod...", style="Export.TButton")
+    mod_btn.pack(side="left")
+    prev_btn = ttk.Button(expbar, text="Preview page...")
     prev_btn.pack(side="left", padx=(6, 0))
     tooltip(prev_btn, "Save a web page of the proposed portraits - each with its name, race and gender - to look "
                       "the set over in a browser or share it. One file, the pictures inside it. Create mod... "
                       "puts one in the mod too (preview.html).")
     clear_btn = ttk.Button(ebar, text="Clear all proposals")
     clear_btn.pack(side="left", padx=6)
-    ttk.Label(ebar, textvariable=prop_label, foreground="#555", font=("TkDefaultFont", 9, "bold")).pack(side="left", padx=10)
+    ttk.Label(expbar, textvariable=prop_label, foreground="#555",
+              font=("TkDefaultFont", 9, "bold")).pack(side="left", padx=10)
     folder_btn = ttk.Button(ebar, text="Propose from folder...")
     folder_btn.pack(side="left", padx=(6, 0))
     hist_btn = ttk.Button(ebar, text="Saved sets...")
@@ -4928,9 +4933,8 @@ def run_gui() -> None:
     share_btn.pack(side="left", padx=(6, 0))
     takein_btn = ttk.Button(ebar, text="Import work...")
     takein_btn.pack(side="left", padx=(6, 0))
-    lost_btn = tk.Button(ebar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
+    lost_btn = tk.Button(expbar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
                          activeforeground="white", relief="raised", bd=1)   # shown only when something is lost
-    copies_btn = ttk.Button(ebar, text="Declone copy...")            # shown when a creature stands twice over
     ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="left", padx=10)
     ecols = ("creature", "cre", "picture", "size", "areas")
     etree = ttk.Treeview(tab_exp, columns=ecols, show="headings", selectmode="browse")
@@ -5912,6 +5916,10 @@ def run_gui() -> None:
             fbar.pack(fill="x", before=content)
         else:
             fbar.pack_forget()
+        if view_var.get() == "export":                               # the Proposals tab's own buttons, up here
+            expbar.pack(side="left", padx=(16, 0))
+        else:
+            expbar.pack_forget()
         if view_var.get() in ("gallery", "auto"):                    # the gallery, plain or opened out: one
             want_ = "auto" if view_var.get() == "auto" else "plain"   # remembers which it was left on
             if st.get("gallery_mode", "plain") != want_:
@@ -9634,14 +9642,6 @@ def run_gui() -> None:
             lost_btn.pack(side="left", padx=(6, 0))
         miss, clash, mixed = problem_count()
         tot = miss + clash + mixed
-        many_ = sum(1 for r_ in sorted_rows(False) if rowkey(r_) in props and not r_.get("one_spot")
-                    and len(clone_spots(r_)) > 1)                    # the copies themselves are not waiting
-        if many_ and not copies_btn.winfo_ismapped():                # an offer, never a problem: its own button
-            copies_btn.pack(side="left", padx=(6, 0))
-        elif not many_ and copies_btn.winfo_ismapped():
-            copies_btn.pack_forget()
-        if many_:
-            copies_btn.config(text=f"Declone copy ({many_})", width=max(18, len(str(many_)) + 16))
         if tot:
             lost_btn.config(text=f"Problems: {tot}", bg="#b5452f", activebackground="#8f3524",
                             width=max(13, len(f"Problems: {tot}") + 1))
@@ -15710,10 +15710,6 @@ def run_gui() -> None:
     share_btn.config(command=share_work)
     takein_btn.config(command=open_work)
     lost_btn.config(command=show_problems)
-    copies_btn.config(command=show_copies)
-    tooltip(copies_btn, "Where one creature file stands in several places they all wear one face. Copy "
-                        "the file and each copy can have a face of its own. Declone on a card is the other "
-                        "kind - one row, several creature files that are already in the game.")
     tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
                       "the disk, creature files two creatures both want, and one picture going onto creatures "
                       "that are not alike. Click to see each one and fix it.")
