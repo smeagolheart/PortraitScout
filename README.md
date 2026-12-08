@@ -49,7 +49,7 @@ Less video memory still works: **Video memory** under Setup's Defaults lists wha
 
 **Double-click** a creature for its lines: play the voiced ones, search them, and see "Where this comes from" when a speaker had to be worked out. Click a creature or CRE name to copy it; right-click a portrait to save it.
 
-A `<ModName>-creatures.txt` report is written each time. **Save list...** on the Proposals tab saves it elsewhere - as `.csv` it writes more per creature: the small portrait, pixel sizes, dialog files, and a `notes` column saying how an uncertain speaker was worked out.
+A `<ModName>-creatures.txt` report is written each time. **Creature list...** on the Proposals tab saves it elsewhere - as `.csv` it writes more per creature: the small portrait, pixel sizes, dialog files, and a `notes` column saying how an uncertain speaker was worked out.
 
 ### One row, or several
 
@@ -78,7 +78,7 @@ A lines window names the others using that portrait, and **Use for others...** h
 
 **Select**, in the gallery toolbar, puts a tick box on every card, with **All**, **Proposals** and **None**. **Use portraits they have now** proposes, for each ticked creature, the portrait it wears in your game, copied out of `override`. A creature can look covered on your install only because another mod put a picture there; a mod built from that has a hole in it for everyone else. This finds them. Pictures from the base game are left out, and hand-picked proposals are not overwritten.
 
-**Save to-do list...** writes one line per creature file, without building a mod.
+**Proposal list...** writes the proposals out as text, one line per creature file, for applying them by hand.
 
 ### The pool
 

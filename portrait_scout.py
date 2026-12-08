@@ -4908,9 +4908,26 @@ def run_gui() -> None:
     ebar = ttk.Frame(tab_exp, padding=(0, 0, 0, 6))                  # the Proposals tab: what you have chosen so far
     ebar.pack(side="top", fill="x")
     sty.configure("Export.TButton", font=("TkDefaultFont", 9, "bold"))
-    export_btn = ttk.Button(ebar, text="Save to-do list...", style="Export.TButton")
+    #   Two groups with a line between them: what changes which creatures have a picture, then what carries
+    #   the work out and back. "Save to-do list..." and "Save list..." read as two names for one thing and were
+    #   not - one writes the proposals, the other writes the creatures
+    folder_btn = ttk.Button(ebar, text="Propose from folder...")
+    folder_btn.pack(side="left")
+    clear_btn = ttk.Button(ebar, text="Clear all proposals")
+    clear_btn.pack(side="left", padx=(6, 0))
+    ttk.Separator(ebar, orient="vertical").pack(side="left", fill="y", padx=10, pady=2)
+    share_btn = ttk.Button(ebar, text="Export work...")
+    share_btn.pack(side="left")
+    takein_btn = ttk.Button(ebar, text="Import work...")
+    takein_btn.pack(side="left", padx=(6, 0))
+    hist_btn = ttk.Button(ebar, text="Saved sets...")
+    hist_btn.pack(side="left", padx=(6, 0))
+    ttk.Separator(ebar, orient="vertical").pack(side="left", fill="y", padx=10, pady=2)
+    export_btn = ttk.Button(ebar, text="Proposal list...")
     export_btn.pack(side="left")
-    list_btn = ttk.Button(ebar, text="Save list...", state="disabled")
+    tooltip(export_btn, "Write the proposals out as text, one line per creature file - for applying them by "
+                        "hand, or sending them to somebody who will. Create mod... is what makes an installer.")
+    list_btn = ttk.Button(ebar, text="Creature list...", state="disabled")
     list_btn.pack(side="left", padx=(6, 0))
     tooltip(list_btn, "Save the list of creatures as shown in Gallery and Table, as text or as a spreadsheet "
                       "(.csv) - pick the type in the save window. Analyze also saves it as text next to the program.")
@@ -4921,18 +4938,8 @@ def run_gui() -> None:
     tooltip(prev_btn, "Save a web page of the proposed portraits - each with its name, race and gender - to look "
                       "the set over in a browser or share it. One file, the pictures inside it. Create mod... "
                       "puts one in the mod too (preview.html).")
-    clear_btn = ttk.Button(ebar, text="Clear all proposals")
-    clear_btn.pack(side="left", padx=6)
     ttk.Label(expbar, textvariable=prop_label, foreground="#555",
               font=("TkDefaultFont", 9, "bold")).pack(side="left", padx=10)
-    folder_btn = ttk.Button(ebar, text="Propose from folder...")
-    folder_btn.pack(side="left", padx=(6, 0))
-    hist_btn = ttk.Button(ebar, text="Saved sets...")
-    hist_btn.pack(side="left", padx=(6, 0))
-    share_btn = ttk.Button(ebar, text="Export work...")
-    share_btn.pack(side="left", padx=(6, 0))
-    takein_btn = ttk.Button(ebar, text="Import work...")
-    takein_btn.pack(side="left", padx=(6, 0))
     lost_btn = tk.Button(expbar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
                          activeforeground="white", relief="raised", bd=1)   # shown only when something is lost
     ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="left", padx=10)
