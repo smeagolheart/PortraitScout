@@ -9017,23 +9017,8 @@ def run_gui() -> None:
             status.set("Image engine: found in the engine folder." if ready else
                        "Image engine: still nothing in the engine folder - Forge's webui.bat is what is looked for.")
 
-        #   Under the engine steps, not above them: the tabs that pick an engine belong at the top of the
-        #   window. This is a guide of named creatures - what one person looks like - where looks.json holds
-        #   what a race or a role looks like, so the two do different work and this one stays.
-        gbox = ttk.LabelFrame(inner, text="Creature notes", padding=8)
-        gbox.pack(fill="x", pady=(10, 0), side="bottom")
-        ib_ = ttk.Button(gbox, text="Import notes...", command=import_notes)
-        ib_.pack(side="left")
-        tooltip(ib_, "Read a guide (.xlsx or .csv) of creatures with their role, colors and a line on how they "
-                     "look, and keep it against each creature it names. The creature file still wins: a color "
-                     "is taken only where the file has none, and your own picks are left alone.")
-        ub_ = ttk.Button(gbox, text="Undo import", command=undo_notes)
-        ub_.pack(side="left", padx=(6, 0))
-        tooltip(ub_, "Take back everything the imports filled in for this mod. Anything you have changed by "
-                     "hand since is left as it is.")
-        ttk.Label(gbox, foreground="#555", wraplength=640, justify="left",
-                  text="A guide of creatures: name or creature file, role, features, hair, skin, clothing. "
-                       "Columns are found by their headings.").pack(side="left", padx=(10, 0))
+        #   Creature notes was here. It lives on the Looks tab now, under Individuals,
+        #   beside the creatures it writes to - this window is for setting up, once.
         try:
             setup_panel(inner, rechecked).pack(fill="x")
         except Exception as e:  # noqa: BLE001
@@ -10526,7 +10511,8 @@ def run_gui() -> None:
     ttk.Button(ind_bar, text="x", width=2,
                command=lambda: (ind_find.set(""), build_individuals())).pack(side="left", padx=(0, 10))
     ind_save_b = tk.Button(ind_bar, text="Save", command=lambda: ind_save(), bg="#2f6fb5", fg="white",
-                           activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10)
+                           activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10,
+                           disabledforeground="#dbe8f5")             # readable on the blue it sits on
     ind_save_b.pack(side="left")
     ind_save_b.config(state="disabled")
     tooltip(ind_save_b, "Keep these against their creatures. Only the role and the look are touched.")
@@ -10550,7 +10536,9 @@ def run_gui() -> None:
     ttk.Button(look_bar, text="x", width=2,
                command=lambda: (look_find.set(""), build_looks())).pack(side="left", padx=(0, 10))
     look_save_b = tk.Button(look_bar, text="Save", command=lambda: look_save(), bg="#2f6fb5", fg="white",
-                            activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10)
+                            activebackground="#245a94", activeforeground="white", relief="raised", bd=1, padx=10,
+                            disabledforeground="#dbe8f5")                #   Tk greys it to near the blue it
+    #                                                                        sits on, and the word disappears
     look_save_b.pack(side="left")
     look_save_b.config(state="disabled")
     tooltip(look_save_b, "Write the changes into looks.json. The generator reads it again by itself.")
