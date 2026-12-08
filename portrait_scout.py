@@ -8516,10 +8516,11 @@ def run_gui() -> None:
                 return
             faces_state()
         bcb_.bind("<<ComboboxSelected>>", bank_picked)
-        babout = tk.Label(brow, text="", bg=BG, fg="#5a4a00", justify="left", wraplength=700, anchor="w")
+        fbtn = ttk.Button(brow, text="Download faces")                # next to the bank it downloads. It sat
+        fbtn.pack(side="left", padx=(0, 10))                         # at the far right of the box, a line up,
+        #                                                              where it read as belonging to nothing
+        babout = tk.Label(brow, text="", bg=BG, fg="#5a4a00", justify="left", wraplength=560, anchor="w")
         babout.pack(side="left")
-        fbtn = ttk.Button(fbox, text="Download faces")
-        fbtn.grid(row=0, column=1, sticky="nw", padx=(10, 0))
         fmark = tk.Label(fbox, text="", bg=BG, font=("TkDefaultFont", 12, "bold"))
         fmark.grid(row=0, column=2, sticky="nw", padx=(6, 0))
         fnote = tk.Label(fbox, text="", bg=BG, fg="#5a4a00", justify="left", anchor="w")
@@ -8982,7 +8983,17 @@ def run_gui() -> None:
 
     def setup_window() -> None:
         """The setup steps and their download links, on their own, for when the Propose tab is not where you are."""
+        old = state.get("setup_win")                                 # one of it: pressing Setup again brought
+        try:                                                         # up another, over the one already open
+            if old is not None and old.winfo_exists():               # type: ignore[union-attr]
+                old.deiconify()                                      # type: ignore[union-attr]
+                old.lift()                                           # type: ignore[union-attr]
+                old.focus_force()                                    # type: ignore[union-attr]
+                return
+        except tk.TclError:
+            pass
         w = tk.Toplevel(root)
+        state["setup_win"] = w
         esc_closes(w)
         w.title("Portrait Scout setup")
         w.geometry("920x560")
