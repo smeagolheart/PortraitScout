@@ -14734,8 +14734,14 @@ def run_gui() -> None:
         imgs: Dict[str, object] = state["imgs"]                      # type: ignore[assignment]
         per_row = per_row_now()
         state["per_row"] = per_row
-        for c in range(per_row + 1):
+        #   Every column ever used, not only the ones wanted now. A weight stays on a column until it is
+        #   taken off, so making the window narrower left the columns of the wider one weighted and empty -
+        #   and an empty weighted column takes the room the cards should have had. Ten columns' worth of
+        #   window shrunk to five left five of them holding the right-hand side of the gallery open.
+        most_ = max(per_row + 1, int(state.get("gal_cols") or 0))
+        for c in range(most_):
             ginner.columnconfigure(c, weight=1 if c < per_row else 0, uniform="gal" if c < per_row else "")
+        state["gal_cols"] = most_
         cards: List[Tuple[object, dict]] = []
         PAGE = 200          # keeps the canvas well under the 32,767 px limit of Windows widgets
         npages = max(1, (len(rows) + PAGE - 1) // PAGE)
