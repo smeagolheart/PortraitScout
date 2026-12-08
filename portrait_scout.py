@@ -4962,13 +4962,28 @@ def run_gui() -> None:
     gcanvas.pack(side="left", fill="both", expand=True)
     ginner = tk.Frame(gcanvas, bg=PANEL)
     gwin = gcanvas.create_window((0, 0), window=ginner, anchor="nw")
-    def fix_scrollregion(_e: object = None) -> None:
-        # exact size of the cards, so you can't scroll into empty space below them
+    def apply_region() -> None:
+        """Set the width of the cards and how far they scroll. Once, when the window has stopped changing."""
+        state["region_job"] = None
         cw = max(1, gcanvas.winfo_width())
         width = max(cw, MIN_PER_ROW * CARD_W)                     # never narrower than 4 cards; scroll sideways instead
+        h = max(1, ginner.winfo_reqheight())                      # asking costs a whole geometry pass
+        if state.get("gal_region") == (width, h):                 # nothing moved: setting it again only
+            return                                                # starts another round of this
+        state["gal_region"] = (width, h)
         gcanvas.itemconfigure(gwin, width=width)
-        gcanvas.configure(scrollregion=(0, 0, width, max(1, ginner.winfo_reqheight())))
-        gcanvas.yview_moveto(min(gcanvas.yview()[0], max(0.0, 1.0 - (gcanvas.winfo_height() / max(1, ginner.winfo_reqheight())))))
+        gcanvas.configure(scrollregion=(0, 0, width, h))
+        gcanvas.yview_moveto(min(gcanvas.yview()[0], max(0.0, 1.0 - (gcanvas.winfo_height() / h))))
+
+    def fix_scrollregion(_e: object = None) -> None:
+        """Ask for that, at the next quiet moment.
+
+        It used to be done then and there, on every <Configure> of the frame the cards are in - which is once
+        per card while a page of two hundred is being built, each time asking the frame how tall it wants to
+        be, which measures all two hundred of them. Setting the width then changed the frame, which asked
+        again. Dragging the window edge did the same on every pixel."""
+        if state.get("region_job") is None:
+            state["region_job"] = root.after_idle(apply_region)
 
     ginner.bind("<Configure>", fix_scrollregion)
     CARD_W = 185                                   # width reserved for one gallery card; the row fills the window
@@ -4985,7 +5000,7 @@ def run_gui() -> None:
         if gallery_now() and tab_gal.winfo_ismapped() and state["res"] and per_row_now() != state.get("per_row"):
             if state.get("resize_job"):
                 root.after_cancel(state["resize_job"])                   # type: ignore[arg-type]
-            state["resize_job"] = root.after(150, lambda: build_gallery(sorted_rows()))
+            state["resize_job"] = root.after(250, lambda: build_gallery(sorted_rows()))
 
     gcanvas.bind("<Configure>", on_gal_resize)
     def gal_target() -> object:
