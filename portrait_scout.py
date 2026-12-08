@@ -4922,11 +4922,7 @@ def run_gui() -> None:
     takein_btn.pack(side="left", padx=(6, 0))
     hist_btn = ttk.Button(ebar, text="Saved sets...")
     hist_btn.pack(side="left", padx=(6, 0))
-    ttk.Separator(ebar, orient="vertical").pack(side="left", fill="y", padx=10, pady=2)
-    export_btn = ttk.Button(ebar, text="Proposal list...")
-    export_btn.pack(side="left")
-    tooltip(export_btn, "Write the proposals out as text, one line per creature file - for applying them by "
-                        "hand, or sending them to somebody who will. Create mod... is what makes an installer.")
+
 
     mod_btn = ttk.Button(expbar, text="Create mod...", style="Export.TButton")
     mod_btn.pack(side="left")
@@ -14200,14 +14196,16 @@ def run_gui() -> None:
             rebuild_keep_scroll()
             refresh_table_only()
 
-    def export_props() -> None:
+    def export_props(p: str = "") -> None:
+        """The proposals as text, one line per creature file, for somebody to read or work from by hand."""
         res = state["res"]
         rows = [r for r in sorted_rows(False) if rowkey(r) in props]
         if not res or not rows:
             messagebox.showinfo("Portrait Scout", "No portraits proposed yet. Use 'Propose portrait...' on a gallery card.")
             return
-        p = filedialog.asksaveasfilename(defaultextension=".txt", initialfile=f"{res['mod']}-portrait-todo.txt",   # type: ignore[index]
-                                         filetypes=[("Text", "*.txt")])
+        p = p or filedialog.asksaveasfilename(defaultextension=".txt",
+                                              initialfile=f"{res['mod']}-portrait-todo.txt",   # type: ignore[index]
+                                              filetypes=[("Text", "*.txt")])
         if not p:
             return
         sz_ = st.get("portrait_size") if isinstance(st.get("portrait_size"), list) and len(st.get("portrait_size")) == 2 \
@@ -14259,7 +14257,23 @@ def run_gui() -> None:
             out.append("")
         return "\n".join(out)
 
-    def share_work() -> None:
+    def export_any() -> None:
+        """One way out, two things to write. They answer the same question - what have you proposed - for two
+        different readers: a person, or another copy of Portrait Scout. The save window's own type list picks,
+        the way it picks text or a spreadsheet for the creature list."""
+        res = state["res"]
+        if not res or not any(rowkey(r) in props for r in all_rows()):
+            messagebox.showinfo("Portrait Scout", "No portraits proposed yet, so there is nothing to hand over.")
+            return
+        mod_name = str(res["mod"])                                   # type: ignore[index]
+        p = filedialog.asksaveasfilename(
+            defaultextension=".zip", initialfile=f"{mod_name}-portrait-work.zip",
+            filetypes=[("Everything, pictures included (.zip)", "*.zip"), ("The list, as text (.txt)", "*.txt")])
+        if not p:
+            return
+        (export_props if p.lower().endswith(".txt") else share_work)(p)
+
+    def share_work(p: str = "") -> None:
         """Everything another person needs to carry on: the pictures chosen, and what each one answers."""
         res = state["res"]
         rows = [r for r in all_rows() if rowkey(r) in props]
@@ -14267,8 +14281,8 @@ def run_gui() -> None:
             messagebox.showinfo("Portrait Scout", "No portraits proposed yet, so there is nothing to hand over.")
             return
         mod_name = str(res["mod"])                                   # type: ignore[index]
-        p = filedialog.asksaveasfilename(defaultextension=".zip", initialfile=f"{mod_name}-portrait-work.zip",
-                                         filetypes=[("Zip", "*.zip")])
+        p = p or filedialog.asksaveasfilename(defaultextension=".zip", initialfile=f"{mod_name}-portrait-work.zip",
+                                              filetypes=[("Zip", "*.zip")])
         if not p:
             return
         notes = (st.get("portrait_notes") or {}).get(mod_name, {})   # type: ignore[union-attr]
@@ -14686,7 +14700,6 @@ def run_gui() -> None:
         messagebox.showinfo("Portrait Scout", msg)
         status.set(f"Exported the mod to {d}")
 
-    export_btn.config(command=export_props)
     mod_btn.config(command=export_as_mod)
     prev_btn.config(command=save_preview)
     clear_btn.config(command=clear_all)
@@ -15721,15 +15734,16 @@ def run_gui() -> None:
             Path(p).write_text(as_text(res, sorted_rows(False)), encoding="utf-8")            # type: ignore[arg-type]
         status.set(f"Saved {p}")
 
-    share_btn.config(command=share_work)
+    share_btn.config(command=export_any)
     takein_btn.config(command=open_work)
     lost_btn.config(command=show_problems)
     tooltip(lost_btn, "What stands between these proposals and a clean export: pictures that are no longer on "
                       "the disk, creature files two creatures both want, and one picture going onto creatures "
                       "that are not alike. Click to see each one and fix it.")
-    tooltip(share_btn, "Put everything another person needs to carry on into one .zip: the pictures you have "
-                       "chosen, which creature each one is for, the creatures you have set aside, and what each "
-                       "picture was asked for. Their copy of Portrait Scout reads it with 'Import work...'.")
+    tooltip(share_btn, "Write out what you have proposed. A .zip holds everything another person needs to "
+                       "carry on - the pictures, which creature each is for, what you set aside, what each "
+                       "picture was asked for - and their Portrait Scout reads it with 'Import work...'. A .txt "
+                       "is the list alone, to read or work from by hand. Pick which in the save window.")
     tooltip(takein_btn, "Take in work shared from another copy of Portrait Scout. The pictures are copied into "
                         "this one's generated folder and matched to the creatures here - which works even when "
                         "their mod is grouped differently from yours. You are asked before anything you have "

@@ -78,8 +78,6 @@ A lines window names the others using that portrait, and **Use for others...** h
 
 **Select**, in the gallery toolbar, puts a tick box on every card, with **All**, **Proposals** and **None**. **Use portraits they have now** proposes, for each ticked creature, the portrait it wears in your game, copied out of `override`. A creature can look covered on your install only because another mod put a picture there; a mod built from that has a hole in it for everyone else. This finds them. Pictures from the base game are left out, and hand-picked proposals are not overwritten.
 
-**Proposal list...** writes the proposals out as text, one line per creature file, for applying them by hand.
-
 ### The pool
 
 Every picture made and not used is spare, and the **Pool** tab is all of them: search, narrow by race and sex, sort by newest, creature or folder. **Use for...** hands the ticked ones to creatures you pick - one picture to all of them, or several dealt out in turn, so twenty commoners get twenty faces at once.
@@ -170,7 +168,9 @@ Analyze reads the installer for those copies. A creature wearing a borrowed face
 
 ## Sharing work
 
-**Export work...** on the Proposals tab writes one `.zip` holding the pictures chosen, which creature each is for, what you set aside, what you decloned and what each picture was asked for, plus a readable `how-these-were-made.txt`. **Import work...** takes one in and matches the creatures to the ones here, which works even when the two of you read the mod differently. Anything you have already chosen is kept unless you say otherwise.
+**Export work...** on the Proposals tab writes what you have proposed - pick the type in the save window. A `.zip` holds the pictures chosen, which creature each is for, what you set aside, what you decloned and what each picture was asked for, plus a readable `how-these-were-made.txt`. **Import work...** takes one in and matches the creatures to the ones here, which works even when the two of you read the mod differently. Anything you have already chosen is kept unless you say otherwise.
+
+A `.txt` is the list alone, one line per creature file, to read or work from by hand.
 
 **Preview page...** saves a single web page of the proposals at game size, with a search box - **Create mod...** puts one in the mod, and **Export work...** in the zip.
 
