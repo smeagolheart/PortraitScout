@@ -4755,6 +4755,11 @@ def run_gui() -> None:
     #   the row below it had eleven buttons and ran off the edge of the window. What makes something goes
     #   here; what saves and loads stays on the row below
     expbar = ttk.Frame(fbar)
+    listbar = ttk.Frame(fbar)                                        # the creature list belongs to the lists
+    list_btn = ttk.Button(listbar, text="Creature list...", state="disabled")   # it saves, not to Proposals
+    list_btn.pack(side="left")
+    tooltip(list_btn, "Save the list of creatures as shown here, as text or as a spreadsheet (.csv) - pick the "
+                      "type in the save window. Analyze also saves it as text next to the program.")
     content = ttk.Frame(root)
     content.pack(fill="both", expand=True, padx=8, pady=4)
     tab_table, tab_gal = ttk.Frame(content), ttk.Frame(content)
@@ -4911,11 +4916,6 @@ def run_gui() -> None:
     #   Two groups with a line between them: what changes which creatures have a picture, then what carries
     #   the work out and back. "Save to-do list..." and "Save list..." read as two names for one thing and were
     #   not - one writes the proposals, the other writes the creatures
-    folder_btn = ttk.Button(ebar, text="Propose from folder...")
-    folder_btn.pack(side="left")
-    clear_btn = ttk.Button(ebar, text="Clear all proposals")
-    clear_btn.pack(side="left", padx=(6, 0))
-    ttk.Separator(ebar, orient="vertical").pack(side="left", fill="y", padx=10, pady=2)
     share_btn = ttk.Button(ebar, text="Export work...")
     share_btn.pack(side="left")
     takein_btn = ttk.Button(ebar, text="Import work...")
@@ -4927,10 +4927,7 @@ def run_gui() -> None:
     export_btn.pack(side="left")
     tooltip(export_btn, "Write the proposals out as text, one line per creature file - for applying them by "
                         "hand, or sending them to somebody who will. Create mod... is what makes an installer.")
-    list_btn = ttk.Button(ebar, text="Creature list...", state="disabled")
-    list_btn.pack(side="left", padx=(6, 0))
-    tooltip(list_btn, "Save the list of creatures as shown in Gallery and Table, as text or as a spreadsheet "
-                      "(.csv) - pick the type in the save window. Analyze also saves it as text next to the program.")
+
     mod_btn = ttk.Button(expbar, text="Create mod...", style="Export.TButton")
     mod_btn.pack(side="left")
     prev_btn = ttk.Button(expbar, text="Preview page...")
@@ -4942,7 +4939,13 @@ def run_gui() -> None:
               font=("TkDefaultFont", 9, "bold")).pack(side="left", padx=10)
     lost_btn = tk.Button(expbar, text="", bg="#b5452f", fg="white", activebackground="#8f3524",
                          activeforeground="white", relief="raised", bd=1)   # shown only when something is lost
-    ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="left", padx=10)
+    #   Packed from the right, so these end the row: where the proposals are kept, and before it the two
+    #   that overwrite them - away from the ones that only read what is there
+    ttk.Label(ebar, textvariable=prop_where, foreground="#888").pack(side="right", padx=(10, 0))
+    clear_btn = ttk.Button(ebar, text="Clear all proposals")
+    clear_btn.pack(side="right", padx=(6, 0))
+    folder_btn = ttk.Button(ebar, text="Propose from folder...")
+    folder_btn.pack(side="right", padx=(16, 0))
     ecols = ("creature", "cre", "picture", "size", "areas")
     etree = ttk.Treeview(tab_exp, columns=ecols, show="headings", selectmode="browse")
     for c_, h_, w_ in (("creature", "Creature", 220), ("cre", "CRE file(s)", 170), ("picture", "Proposed picture", 300),
@@ -5927,6 +5930,10 @@ def run_gui() -> None:
             expbar.pack(side="left", padx=(16, 0))
         else:
             expbar.pack_forget()
+        if view_var.get() in ("gallery", "table", "auto"):           # saving the list of what is listed
+            listbar.pack(side="right")
+        else:
+            listbar.pack_forget()
         if view_var.get() in ("gallery", "auto"):                    # the gallery, plain or opened out: one
             want_ = "auto" if view_var.get() == "auto" else "plain"   # remembers which it was left on
             if st.get("gallery_mode", "plain") != want_:

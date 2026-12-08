@@ -49,7 +49,7 @@ Less video memory still works: **Video memory** under Setup's Defaults lists wha
 
 **Double-click** a creature for its lines: play the voiced ones, search them, and see "Where this comes from" when a speaker had to be worked out. Click a creature or CRE name to copy it; right-click a portrait to save it.
 
-A `<ModName>-creatures.txt` report is written each time. **Creature list...** on the Proposals tab saves it elsewhere - as `.csv` it writes more per creature: the small portrait, pixel sizes, dialog files, and a `notes` column saying how an uncertain speaker was worked out.
+A `<ModName>-creatures.txt` report is written each time. **Creature list...**, beside the filters on Gallery and Table, saves it elsewhere - as `.csv` it writes more per creature: the small portrait, pixel sizes, dialog files, and a `notes` column saying how an uncertain speaker was worked out.
 
 ### One row, or several
 
