@@ -5906,7 +5906,7 @@ def run_gui() -> None:
     pool_wheel(pool_canvas)
 
     def show_view() -> None:
-        for t in (tab_table, tab_gal, tab_gen, tab_exp, tab_pool, tab_auto, tab_fix):
+        for t in (tab_table, tab_gal, tab_gen, tab_exp, tab_pool, tab_auto, tab_fix, tab_look):
             t.pack_forget()
         if view_var.get() in ("gallery", "table", "export", "auto"):        # the filters: what is listed in these three
             fbar.pack(fill="x", before=content)

@@ -8,7 +8,7 @@ Covered: the .CRE struct offsets and the two readers that use them, the WeiDU .d
 parser, text normalizing, the color words a creature's palette turns into, the
 mod-export helpers, and cutting any picture down to a game portrait.
 """
-import os, struct, sys, tempfile, unittest
+import os, re, struct, sys, tempfile, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -656,3 +656,20 @@ class TheGeneratorCanBeAskedWhatItIs(unittest.TestCase):
         got = self.engine({"/sdapi/v1/samplers": {"hello": 1}, "/sdapi/v1/options": "nope"}).survey()
         self.assertEqual(got["samplers"], [])
         self.assertEqual(got["model"], "")
+
+
+class EveryTabIsPutAwayWhenAnotherIsShown(unittest.TestCase):
+    """show_view hides a fixed list of frames and then shows the one asked for. A tab left off that list stays
+    on screen under the next one: Looks sat above Table, both drawn at once. The next tab added will be too,
+    unless something checks."""
+
+    def setUp(self):
+        self.src = (HERE / "portrait_scout.py").read_text(encoding="utf-8")
+
+    def test_the_list_holds_every_tab_frame(self):
+        made = set(re.findall(r"^\s{4}(tab_\w+) = ttk\.Frame\(content\)", self.src, re.M))
+        self.assertTrue(made, "no tab frames found - has the way they are made changed?")
+        hidden = re.search(r"for t in \(([^)]*)\):\n\s+t\.pack_forget\(\)", self.src)
+        self.assertIsNotNone(hidden, "show_view's list of frames to hide was not found")
+        listed = {x.strip() for x in hidden.group(1).split(",") if x.strip()}
+        self.assertEqual(made - listed, set(), "tab frames missing from show_view's list")
